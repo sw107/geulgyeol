@@ -159,7 +159,113 @@ impl DocumentCore {
         control_idx: usize,
     ) -> Result<String, HwpError> {
         let pic = self.resolve_picture_control_ref(section_idx, parent_para_idx, control_idx)?;
-        Self::format_picture_properties_json(pic)
+        let mut result = Self::format_picture_properties_json(pic)?;
+        result.pop();
+        let supported = self.picture_border_transparency_target(section_idx, parent_para_idx, control_idx).is_some();
+        let token = self.picture_border_transparency_state_token(pic);
+        result.push_str(&format!(",\"pictureBorderTransparencySupported\":{},\"pictureBorderTransparencyToken\":\"{}\"}}", supported, token));
+        Ok(result)
+    }
+    fn picture_border_transparency_target(
+        &self,
+        sec: usize,
+        para: usize,
+        ci: usize,
+    ) -> Option<&crate::model::image::Picture> {
+        let Control::Picture(pic) = self
+            .document
+            .sections
+            .get(sec)?
+            .paragraphs
+            .get(para)?
+            .controls
+            .get(ci)?
+        else {
+            return None;
+        };
+        let c = &pic.common;
+        let a = &pic.shape_attr;
+        if c.treat_as_char
+            || c.locked
+            || pic.lock
+            || c.width == 0
+            || c.height == 0
+            || c.width > i32::MAX as u32
+            || c.height > i32::MAX as u32
+            || a.rotation_angle.rem_euclid(360) != 0
+            || ![
+                a.render_sx,
+                a.render_sy,
+                a.render_tx,
+                a.render_ty,
+                a.render_b,
+                a.render_c,
+            ]
+            .iter()
+            .all(|v| v.is_finite())
+            || a.render_b.abs() > 1e-9
+            || a.render_c.abs() > 1e-9
+            || (pic.border_attr.attr & 0x3f) != 1
+            || pic.border_width < 0
+            || pic.image_attr.external_path.is_some()
+            || crate::renderer::layout::find_bin_data_bytes(
+                &self.document.bin_data_content,
+                pic.image_attr.bin_data_id,
+            )
+            .is_none()
+        {
+            return None;
+        }
+        Some(pic)
+    }
+
+    /// Ephemeral source-state comparison, not a persistent or globally unique ID.
+    fn picture_border_transparency_state_token(
+        &self,
+        pic: &crate::model::image::Picture,
+    ) -> String {
+        use std::hash::{Hash, Hasher};
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        serde_json::to_vec(pic).unwrap().hash(&mut hash);
+        format!("{:016x}", hash.finish())
+    }
+
+    pub fn set_picture_border_transparency_native(
+        &mut self,
+        sec: usize,
+        para: usize,
+        ci: usize,
+        request: &str,
+    ) -> Result<String, HwpError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Patch {
+            border_transparency: u8,
+            expected_token: String,
+        }
+        let error = || {
+            HwpError::RenderError(
+                "일반 본문 그림의 지원되는 테두리 투명도만 편집할 수 있습니다.".into(),
+            )
+        };
+        let patch: Patch = serde_json::from_str(request).map_err(|_| error())?;
+        let pic = self
+            .picture_border_transparency_target(sec, para, ci)
+            .ok_or_else(error)?;
+        if patch.expected_token != self.picture_border_transparency_state_token(pic) {
+            return Err(error());
+        }
+        if patch.border_transparency == pic.border_opacity {
+            return Ok("{\"ok\":true,\"changed\":false}".into());
+        }
+        let Control::Picture(pic) = &mut self.document.sections[sec].paragraphs[para].controls[ci]
+        else {
+            unreachable!()
+        };
+        pic.border_opacity = patch.border_transparency;
+        self.document.sections[sec].raw_stream = None;
+        self.invalidate_page_tree_cache();
+        Ok("{\"ok\":true,\"changed\":true}".into())
     }
     fn picture_crop_extent_hu(pic: &crate::model::image::Picture) -> (i32, i32) {
         let width = if pic.shape_attr.original_width > 0 {
@@ -463,7 +569,7 @@ impl DocumentCore {
                 // 바깥 여백
                 "\"outerMarginLeft\":{},\"outerMarginTop\":{},\"outerMarginRight\":{},\"outerMarginBottom\":{},",
                 // 테두리
-                "\"borderColor\":{},\"borderWidth\":{},",
+                "\"borderColor\":{},\"borderWidth\":{},\"borderTransparency\":{},",
                 // 캡션
                 "\"hasCaption\":{},\"captionDirection\":\"{}\",\"captionVertAlign\":\"{}\",",
                 "\"captionWidth\":{},\"captionSpacing\":{},\"captionMaxWidth\":{},\"captionIncludeMargin\":{}{}}}"
@@ -489,7 +595,7 @@ impl DocumentCore {
             // 바깥 여백
             c.margin.left, c.margin.top, c.margin.right, c.margin.bottom,
             // 테두리
-            pic.border_color, pic.border_width,
+            pic.border_color, pic.border_width, pic.border_opacity,
             // 캡션
             pic.caption.is_some(),
             pic.caption.as_ref().map_or("Bottom", |cap| match cap.direction {

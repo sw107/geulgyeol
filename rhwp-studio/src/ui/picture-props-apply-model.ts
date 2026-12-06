@@ -149,6 +149,7 @@ export interface PicturePropsApplyForm {
     transparencyEditable?: boolean;
   };
   arcOutline?: {present: boolean; activeIndex: number; editable: boolean};
+  pictureBorderTransparency?: {present: boolean; value: string; editable: boolean};
   image: {
     scale?: { x: string; y: string };
     crop?: RawBoxValues;
@@ -541,8 +542,38 @@ function appendImagePatch(
 ): void {
   appendTransform(patch, props, form.transform);
   appendOuterMargin(patch, props, form.outerMargin);
+  const preserveBorderDisplay = props.pictureBorderTransparencySupported === true
+    && form.pictureBorderTransparency?.present === true;
+  const borderEditable = preserveBorderDisplay && form.pictureBorderTransparency?.editable === true;
+  if (form.pictureBorderTransparency?.present
+    && Number(form.pictureBorderTransparency.value) !== Math.round((props.borderTransparency ?? 0) * 100 / 255)
+    && !borderEditable) throw new Error('현재 그림의 테두리 투명도는 편집할 수 없습니다.');
   appendCaption(patch, form.caption);
-  appendBorder(patch, props, form.line);
+  if (preserveBorderDisplay && form.caption.present) {
+    const align = props.captionVertAlign === 'Center' ? 1 : props.captionVertAlign === 'Bottom' ? 2 : 0;
+    const initialGrid = !props.hasCaption ? 4 : props.captionDirection === 'Left' ? align * 3
+      : props.captionDirection === 'Right' ? align * 3 + 2 : props.captionDirection === 'Bottom' ? 7 : 1;
+    if (form.caption.activeIndex === initialGrid) {
+      delete patch.hasCaption; delete patch.captionDirection; delete patch.captionVertAlign;
+    }
+    for (const key of ['hasCaption', 'captionDirection', 'captionVertAlign', 'captionIncludeMargin'] as const) {
+      if (patch[key] === props[key]) delete patch[key];
+    }
+    for (const [key, raw] of [['captionWidth', form.caption.size], ['captionSpacing', form.caption.gap]] as const) {
+      if (Number(raw) === Number(((props[key] ?? 0) * 25.4 / 7200).toFixed(2))) delete patch[key];
+    }
+  }
+  appendBorder(patch, props, form.line, preserveBorderDisplay);
+  if (borderEditable && form.pictureBorderTransparency?.present) {
+    const raw = form.pictureBorderTransparency.value.trim(), percent = Number(raw);
+    if (!/^\d+(?:\.0+)?$/.test(raw) || !Number.isInteger(percent) || percent < 0 || percent > 100) {
+      throw new Error('그림 테두리 투명도는 0~100% 정수로 입력하세요.');
+    }
+    // Preserve an imported byte1 displayed as0, and every other rounded byte.
+    if (percent !== Math.round((props.borderTransparency ?? 0) * 100 / 255)) {
+      addChanged(patch, 'borderTransparency', Math.round(percent * 255 / 100), props.borderTransparency);
+    }
+  }
   appendImageScale(patch, props, form);
   appendImageBox(
     patch,

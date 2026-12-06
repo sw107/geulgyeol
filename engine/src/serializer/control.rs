@@ -1290,6 +1290,8 @@ fn serialize_picture_data(pic: &Picture) -> Vec<u8> {
 fn picture_raw_extra_with_transparency(pic: &Picture) -> Vec<u8> {
     let transparency = pic.image_attr.transparency_alpha_byte();
     let mut extra = pic.raw_picture_extra.clone();
+    // Synchronize the border byte; retain the existing image-alpha tail handling below.
+    if let Some(first) = extra.first_mut() { *first = pic.border_opacity; }
     if extra.len() >= 18 {
         if let Some(last) = extra.last_mut() {
             *last = transparency;

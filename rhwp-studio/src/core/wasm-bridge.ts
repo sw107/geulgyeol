@@ -2298,6 +2298,15 @@ export class WasmBridge {
     );
   }
 
+  supportsPictureBorderTransparency(): boolean {
+    return typeof (this.doc as any)?.setPictureBorderTransparency === 'function';
+  }
+
+  setPictureBorderTransparency(sec: number, para: number, ci: number, borderTransparency: number, expectedToken: string): {ok: boolean; changed: boolean} {
+    if (!this.doc || !this.supportsPictureBorderTransparency()) throw new Error('이 엔진은 그림 테두리 투명도를 지원하지 않습니다.');
+    return JSON.parse((this.doc as any).setPictureBorderTransparency(sec, para, ci, JSON.stringify({borderTransparency, expectedToken})));
+  }
+
   setPictureProperties(sec: number, para: number, ci: number, props: Record<string, unknown>): { ok: boolean } {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
     return JSON.parse(this.doc.setPictureProperties(sec, para, ci, JSON.stringify(props)));
