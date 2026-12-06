@@ -45,3 +45,7 @@ The historical18-case run included existing `color-ref.test.cjs` test7, whose pa
 Independent owned offline cache/target and candidate package were used; original SDK/toolchain/cache were not written. `build-output-proof.json` records base, exact build/bindgen commands and SHA256 for879 engine files, with all changed production engine files included and pre/post source equality. Candidate WASM SHA256: `9f8787838da22f9000b82b51cbfab808237ac8c0ce97f05b3c14b7f3d6b0f095`. Candidate JS SHA256: `ee523c96927902827137658cebdcf2120c7cde842da69beb72d9b2bc9046d13f`. Preserved original `plain-paste/pkg/rhwp_bg.wasm` remains `918c9c7dc584e4bdf28a8afa42fce062a077d944744d58bb4c37de74d559f697`. `final-manifest.json` binds changed source/tests/docs and evidence. Candidate packages, caches, targets and the temporary worktree `pkg` symlink are not intended commit content.
 
 Independent reviewer approved the bounded source/runtime/wire scope and executed the new in-memory11 subset:11/11, zero skipped. Parent coordinates commit/push/PR; no deployment authorization is implied.
+
+## 통합 검사 로더 후속 보완
+
+원래 기능 커밋 `527e75b9739e1e895b7fefa391463d48b0e57f1f`의 엔진·제품 동작은 유지한다. 다른 draft의 실제 네온 helper가 통합 속성창 import에 추가될 때 검사 로더도 그 파일의 실제 exports를 두 import map에 바인딩하도록 보완했다. helper가 없는 원래 branch에서는 기존 동작이며 strict 의존성 assertion과 원본 세 검사 본문은 바이트 단위로 같다. 안전한 11개 검사가 다시 통과했고 독립 검토를 받았다. 기존 manifest는 원래 기능 증거로 보존하며 후속 검사 소스·본문 해시는 `test-compat-verification.json`에 별도로 기록했다. 엔진 재빌드·GUI·추가 cleanup 실행은 없다.

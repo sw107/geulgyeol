@@ -32,11 +32,14 @@ const commands = load(read('engine/command.ts'), {
 const {CommandHistory} = load(read('engine/history.ts'), {'./command': commands});
 
 const colors=load(read('ui/color-ref.ts'));
-const model=load(read('ui/picture-props-apply-model.ts'),{'./color-ref.ts':colors});
+const glowPath=path.join(root,'ui/picture-glow-model.ts');
+const glowBindings=fs.existsSync(glowPath)
+ ? {'./picture-glow-model.ts':load(fs.readFileSync(glowPath,'utf8'))} : {};
+const model=load(read('ui/picture-props-apply-model.ts'),{'./color-ref.ts':colors,...glowBindings});
 const toasts=[];
 const {PicturePropsDialog}=load(read('ui/picture-props-dialog.ts'),{
  '@/core/user-settings':{userSettings:{}},'./dialog-drag':{enableDialogDrag(){}},'./color-ref.ts':colors,
- './toast':{showToast:x=>toasts.push(x)},'./picture-props-apply-model':model,
+ './toast':{showToast:x=>toasts.push(x)},'./picture-props-apply-model':model,...glowBindings,
 });
 const {Bridge}=load(`export class Bridge {doc;constructor(d){this.doc=d;}assertDocumentWritable(){}
 ${['getShapeProperties','setShapeProperties','saveSnapshot','restoreSnapshot','discardSnapshot'].map(n=>method(read('core/wasm-bridge.ts'),n)).join('\n')}}`);
