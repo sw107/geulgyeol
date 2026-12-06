@@ -2,8 +2,16 @@ import type { CommandDef } from '../types';
 import { OptionsDialog } from '../../ui/options-dialog';
 import { showDocumentDiagnostics } from '../../ui/document-diagnostics-dialog';
 import { showToast } from '../../ui/toast';
+import { showBodyTextStatistics } from '../../ui/body-text-statistics-dialog';
 
 export const toolCommands: CommandDef[] = [
+  {
+    id: 'tool:body-text-statistics',
+    label: '본문 글자 수',
+    opensDialog: true,
+    canExecute: (ctx) => ctx.hasDocument,
+    execute: (services) => showBodyTextStatistics(services),
+  },
   {
     id: 'tool:document-diagnostics',
     label: '문서 점검',
