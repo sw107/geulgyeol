@@ -2668,6 +2668,7 @@ mod paragraph_layout;
 mod picture_footnote;
 mod shape_layout;
 mod table_cell_content;
+mod table_zone_borders;
 pub(crate) mod table_layout;
 mod table_partial;
 mod text_measurement;
@@ -2704,6 +2705,8 @@ pub(crate) use utils::{
 mod integration_tests;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod table_zone_border_tests;
 
 impl LayoutEngine {
     pub fn new(dpi: f64) -> Self {
