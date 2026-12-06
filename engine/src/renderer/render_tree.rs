@@ -1102,6 +1102,8 @@ pub struct RectangleNode {
     /// Other rectangle consumers retain their existing rendering contract.
     #[serde(skip)]
     pub render_translated_shadow: bool,
+    #[serde(skip)]
+    pub measured_root_textbox: bool,
     /// Picture ROUND end caps only; absent keeps ordinary drawing defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture_round_caps: Option<bool>,
@@ -1141,6 +1143,7 @@ impl RectangleNode {
     ) -> Self {
         Self {
             render_translated_shadow: false,
+            measured_root_textbox: false,
             picture_round_caps: None,
             picture_stroke_dash: None,
             corner_radius,

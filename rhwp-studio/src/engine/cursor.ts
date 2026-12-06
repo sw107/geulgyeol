@@ -887,6 +887,8 @@ export class CursorState {
           x: result.x,
           y: result.y,
           height: result.height,
+          ...(result.writingMode === 'vertical-rl' && Number.isFinite(result.width) && (result.width ?? 0)>0
+            ? {writingMode: result.writingMode, width: result.width} : {}),
         };
       }
 

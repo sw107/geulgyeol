@@ -4348,17 +4348,18 @@ fn parse_draw_text(reader: &mut Reader<&[u8]>, text_box: &mut TextBox) -> Result
                                 // (text_direction) 영역에 set — renderer 의
                                 // shape_layout.rs:1652 `(list_attr & 0x07)` 분기
                                 // 가 세로쓰기 (`layout_vertical_textbox_text_with_paras`)
-                                // 활성화. "VERTICAL"/"VERTICALALL" 모두 code 1.
+                                // 활성화. VERTICAL=1, VERTICALALL=2를 기존 HWP 방향 코드로 보존.
                                 b"textDirection" => {
                                     let dir = attr_str(&attr);
                                     let direction_code: u32 = match dir.as_str() {
-                                        "VERTICAL" | "VERTICALALL" => 1,
+                                        "VERTICAL" => 1,
+                                        "VERTICALALL" => 2,
                                         _ => 0,
                                     };
                                     text_box.list_attr =
                                         (text_box.list_attr & !0b111) | direction_code;
                                     // [Task #1379] VERTICAL/VERTICALALL 구분 보존
-                                    // — serializer 역방출용 (list_attr 만으로는 구분 불가).
+                                    // — 명시적 HWPX 원값 및 기존 in-memory 표현과 호환.
                                     text_box.vertical_all = dir == "VERTICALALL";
                                 }
                                 _ => {}

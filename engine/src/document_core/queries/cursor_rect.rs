@@ -2090,7 +2090,11 @@ impl DocumentCore {
             super::cursor_rect::resolve_x_on_line(&views, x)
         }
 
-        fn format_hit(run: &RunInfo, offset: usize, page_num: u32) -> String {
+        let format_hit = |run: &RunInfo, offset: usize, page_num: u32| -> String {
+            if let Some(ctx)=run.cell_context.as_ref().filter(|c|c.in_textbox && c.path.len()==1 && c.path[0].cell_index==0 && c.path[0].cell_para_index==0) {
+                let offset=run.char_start+usize::from(y>=run.bbox_y+run.bbox_h/2.0);
+                if let Some(hit)=self.root_vertical_hit(run.section_index,ctx.parent_para_index,ctx.path[0].control_index,offset,page_num) {return hit;}
+            }
             let base = format!(
                 "\"sectionIndex\":{},\"paragraphIndex\":{},\"charOffset\":{}",
                 run.section_index, run.paragraph_index, offset
@@ -2141,7 +2145,7 @@ impl DocumentCore {
             } else {
                 format!("{{{}{}}}", base, cursor_rect)
             }
-        }
+        };
 
         /// [Task #919] 글상자 빈 영역 클릭 시 글상자 첫 paragraph (cellParaIndex=0)
         /// 시작 위치로 진입 응답을 만든다. table-in-tbox.hwp 의 글상자 안 표 셀
@@ -3006,6 +3010,9 @@ impl DocumentCore {
         cell_para_idx: usize,
         char_offset: usize,
     ) -> Result<String, HwpError> {
+        if cell_idx==0 && cell_para_idx==0 {
+            if let Some(result)=self.try_root_vertical_cursor(section_idx,parent_para_idx,control_idx,char_offset) {return result;}
+        }
         if let Some(json) = self.cursor_rect_in_cell_fast(
             section_idx,
             parent_para_idx,
@@ -3725,6 +3732,9 @@ impl DocumentCore {
             return Err(HwpError::RenderError("경로가 비어있습니다".to_string()));
         }
 
+        if path.len()==1 && path[0].1==0 && path[0].2==0 {
+            if let Some(result)=self.try_root_vertical_cursor(section_idx,parent_para_idx,path[0].0,char_offset) {return result;}
+        }
         let _para = self.resolve_paragraph_by_path(section_idx, parent_para_idx, &path)?;
 
         // 커서 좌표를 렌더 트리에서 찾기 ([#2021] 힌트 페이지 우선 탐색)
@@ -4229,6 +4239,20 @@ impl DocumentCore {
             return Err(HwpError::RenderError("경로가 비어있습니다".to_string()));
         }
 
+        if path.len()==1 && path[0].1==0 && path[0].2==0 {
+            if let Some(tb)=self.root_vertical_textbox(section_idx,parent_para_idx,path[0].0).filter(|tb|tb.effective_text_direction()!=0) {
+                let len=tb.paragraphs[0].text.chars().count();
+                let offset=(char_offset as i64+i64::from(delta)).clamp(0,len as i64) as usize;
+                if let Some(result)=self.try_root_vertical_cursor(section_idx,parent_para_idx,path[0].0,offset) {
+                    let mut rect:serde_json::Value=serde_json::from_str(&result?).unwrap();
+                    let preferred=rect["x"].clone();let obj=rect.as_object_mut().unwrap();
+                    obj.insert("sectionIndex".into(),section_idx.into());obj.insert("paragraphIndex".into(),0.into());obj.insert("charOffset".into(),offset.into());
+                    obj.insert("parentParaIndex".into(),parent_para_idx.into());obj.insert("controlIndex".into(),path[0].0.into());obj.insert("cellIndex".into(),0.into());obj.insert("cellParaIndex".into(),0.into());
+                    obj.insert("cellPath".into(),serde_json::from_str(path_json).unwrap());obj.insert("preferredX".into(),preferred);obj.insert("isTextBox".into(),true.into());
+                    return Ok(rect.to_string());
+                }
+            }
+        }
         let cell = self.resolve_cell_by_path(section_idx, parent_para_idx, &path)?;
         let cell_para_count = cell.paragraphs.len();
         let current_para_idx = path.last().unwrap().2; // cellParaIndex

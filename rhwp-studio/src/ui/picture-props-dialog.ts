@@ -111,6 +111,19 @@ export class PicturePropsDialog {
         && ref.sec === this.sec && ref.ppi === this.para && ref.ci === this.ci
         && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
   }
+  private textboxWritingEditable(): boolean {
+    const context = this.services?.getContext();
+    const ih = this.services?.getInputHandler();
+    const ref = ih?.getSelectedPictureRef();
+    return this.objectType === 'shape' && !this.headerFooter && !this.cellPath
+      && this.shapeProps?.tbVerticalWritingSupported === true
+      && Boolean(context?.hasDocument && context.isEditable && context.editMode === 'normal'
+        && !context.isFormMode && context.inPictureObjectSelection && !context.inTable
+        && !context.inNestedTable && !context.inCellSelectionMode && !context.inTableObjectSelection)
+      && Boolean(ih && !ih.isMultiPictureSelection() && ref?.type === 'shape'
+        && ref.sec === this.sec && ref.ppi === this.para && ref.ci === this.ci
+        && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
+  }
 
   // ── 기본 탭 컨트롤 ──
   // 크기
@@ -1345,6 +1358,16 @@ export class PicturePropsDialog {
     this.tbEngStand.title = '영문 세움(U)';
     this.tbEngStand.disabled = true;
     engRow.appendChild(this.tbEngStand);
+    this.tbVertWriteCheck.addEventListener('change', () => {
+      const enabled=this.textboxWritingEditable() && this.tbVertWriteCheck.checked;
+      this.tbEngLay.disabled=!enabled;this.tbEngStand.disabled=!enabled;
+    });
+    for (const [button,other] of [[this.tbEngLay,this.tbEngStand],[this.tbEngStand,this.tbEngLay]]) {
+      button.addEventListener('click', () => {
+        if (!this.textboxWritingEditable() || !this.tbVertWriteCheck.checked) return;
+        button.classList.add('active');other.classList.remove('active');
+      });
+    }
     attrFs.appendChild(engRow);
 
     // 한 줄로 입력
@@ -2029,6 +2052,8 @@ export class PicturePropsDialog {
         marginRight: this.tbMarginRightInput?.value,
         marginBottom: this.tbMarginBottomInput?.value,
         verticalAlign: this.tbVertAlignBtns.find(b => b.classList.contains('active'))?.dataset.value,
+        writingDirection: this.tbVertWriteCheck ? (this.tbVertWriteCheck.checked ? (this.tbEngStand?.classList.contains('active') ? 2 : 1) : 0) : undefined,
+        writingDirectionEditable: this.textboxWritingEditable(),
       },
       shapeCorner: {
         customChecked: this.cornerCustomRadio?.checked ?? false,
@@ -2103,6 +2128,10 @@ export class PicturePropsDialog {
         );
         return;
       case 'body-shape': {
+        if ('tbTextDirection' in patch) {
+          const live=this.wasm.getShapeProperties(target.sec,target.para,target.ci);
+          if (!this.textboxWritingEditable() || live?.tbVerticalWritingSupported !== true) throw new Error('현재 글상자의 글자 방향은 편집할 수 없습니다.');
+        }
         if ('arcType' in patch) {
           const live=this.wasm.getShapeProperties(target.sec,target.para,target.ci);
           if (!this.arcOutlineEditable() || live?.arcOutlineTypeSupported !== true) {
@@ -2116,6 +2145,10 @@ export class PicturePropsDialog {
           }
         }
         const result = this.wasm.setShapeProperties(target.sec, target.para, target.ci, patch);
+        if ('tbTextDirection' in patch) {
+          const actual=this.wasm.getShapeProperties(target.sec,target.para,target.ci)?.tbTextDirection;
+          if (!result?.ok || actual !== patch.tbTextDirection) throw new Error('글상자 글자 방향을 적용하지 못했습니다.');
+        }
         if ('arcType' in patch) {
           const actual=this.wasm.getShapeProperties(target.sec,target.para,target.ci)?.arcType;
           if (!result?.ok || actual !== patch.arcType) throw new Error('호 경계선을 적용하지 못했습니다.');
@@ -2281,6 +2314,14 @@ export class PicturePropsDialog {
         // 글상자 탭 — 세로 정렬 아이콘 버튼
         const va = sp.tbVerticalAlign ?? 'Top';
         this.tbVertAlignBtns.forEach(b => b.classList.toggle('active', b.dataset.value === va));
+      }
+
+      if (this.tbVertWriteCheck) {
+        const direction=sp.tbTextDirection ?? 0;
+        this.tbVertWriteCheck.checked=direction !== 0;this.tbVertWriteCheck.disabled=!this.textboxWritingEditable();
+        this.tbEngLay.classList.toggle('active',direction !== 2);this.tbEngStand.classList.toggle('active',direction === 2);
+        const enabled=this.textboxWritingEditable() && direction !== 0;
+        this.tbEngLay.disabled=!enabled;this.tbEngStand.disabled=!enabled;
       }
 
       // 선 탭 — borderColor/borderWidth

@@ -960,7 +960,7 @@ impl LayoutEngine {
         let adjusted_shape_y = shape_y + caption_top_offset;
 
         // 도형 타입별 렌더 노드 생성
-        self.layout_shape_object(
+        self.layout_shape_object_with_group_origin(
             tree,
             parent,
             shape,
@@ -977,6 +977,8 @@ impl LayoutEngine {
             &[],
             None, // [Task #1138] 본문 도형 — 셀 정보 없음
             false,
+            None,
+            body_rectangle_width && !paragraphs.iter().flat_map(|p|&p.controls).any(|c|matches!(c,Control::SectionDef(s) if s.text_direction!=0)),
         );
 
         if matches!(shape, ShapeObject::Ole(_)) && !common.treat_as_char && para.text.is_empty() {
@@ -1322,6 +1324,7 @@ impl LayoutEngine {
             table_cell_ref,
             matrix_positioned,
             None,
+            false,
         );
     }
 
@@ -1348,6 +1351,7 @@ impl LayoutEngine {
         // ShapeComponentAttr의 flip/rotation을 다시 SVG transform으로 적용하지 않는다.
         matrix_positioned: bool,
         inherited_group_origin: Option<(f64, f64)>,
+        root_textbox_admitted: bool,
     ) {
         use crate::model::shape::ShapeObject;
 
@@ -1398,6 +1402,9 @@ impl LayoutEngine {
                 let mut node = RenderNode::new(
                     node_id,
                     RenderNodeType::Rectangle(RectangleNode {
+                        measured_root_textbox: root_textbox_admitted && super::textbox_vertical::supported(shape,styles,self.dpi)
+                            && matches!(parent.node_type,RenderNodeType::Column(_)) && parent_cell_path.is_empty() && table_cell_ref.is_none()
+                            && !matrix_positioned && inherited_group_origin.is_none() && para_index<self.endnote_para_base.get(),
                         render_translated_shadow: shape.supports_shadow_transparency()
                             && matches!(parent.node_type, RenderNodeType::Column(_))
                             && table_cell_ref.is_none() && parent_cell_path.is_empty()
@@ -2052,6 +2059,7 @@ impl LayoutEngine {
                             table_cell_ref, // [Task #1138] 그룹 자식 — 부모와 같은 셀 컨텍스트
                             true,
                             Some(group_origin),
+                            false,
                         );
                     }
                 }
@@ -2788,6 +2796,7 @@ impl LayoutEngine {
         // (0=가로, 1=영문 눕힘, 2=영문 세움)
         // 주의: 테이블 셀은 bit 16~18이지만 글상자 LIST_HEADER는 bit 0~2
         let text_direction = (text_box.list_attr & 0x07) as u8;
+        let measured_root=matches!(&shape_node.node_type,RenderNodeType::Rectangle(rect) if rect.measured_root_textbox);
         let reflowed_textbox_paragraphs = if should_reflow_matrix_textbox_lines(
             matrix_positioned,
             drawing,
@@ -2849,6 +2858,7 @@ impl LayoutEngine {
                     para_index,
                     control_index,
                     parent_cell_path,
+                    measured_root,
                 );
             } else {
                 // 이 텍스트박스는 연결된 텍스트박스의 타겟: 오버플로우 문단 렌더링
@@ -2970,6 +2980,7 @@ impl LayoutEngine {
                 para_index,
                 control_index,
                 parent_cell_path,
+                measured_root,
             );
             if !textbox_node.children.is_empty() {
                 if parent_treat_as_char {
@@ -3719,6 +3730,7 @@ impl LayoutEngine {
         para_index: usize,
         control_index: usize,
         parent_cell_path: &[CellPathEntry],
+        measured_root: bool,
     ) {
         use super::super::composer::compose_paragraph;
 
@@ -3807,15 +3819,8 @@ impl LayoutEngine {
                             continue;
                         }
                         let is_rotate = is_vertical_rotate_char(ch);
-                        let needs_rotation = is_rotate || (text_direction == 1 && !is_cjk_char(ch));
                         // 세로쓰기에서 구두점/기호만 반칸 advance (영문/숫자는 캐릭터 높이)
-                        let half_advance =
-                            needs_rotation || (!is_cjk_char(ch) && !ch.is_ascii_alphanumeric());
-                        let advance = if half_advance {
-                            text_style.font_size * 0.5
-                        } else {
-                            text_style.font_size
-                        };
+                        let (advance,_,_)=super::textbox_vertical::metrics(ch,&text_style,text_direction,measured_root,is_cjk_char(ch),is_rotate);
                         chars.push(CharInfo {
                             ch,
                             style: text_style.clone(),
@@ -3903,26 +3908,12 @@ impl LayoutEngine {
                 let is_rotate = is_vertical_rotate_char(ci.ch);
                 let needs_rotation = is_rotate || (text_direction == 1 && !is_cjk_char(ci.ch));
                 // 세로쓰기에서 구두점/기호만 반칸 advance (영문/숫자는 캐릭터 높이)
-                let half_advance =
-                    needs_rotation || (!is_cjk_char(ci.ch) && !ci.ch.is_ascii_alphanumeric());
-                let advance = if half_advance {
-                    ci.style.font_size * 0.5
-                } else {
-                    ci.style.font_size
-                };
+                let (advance,char_width,baseline)=super::textbox_vertical::metrics(ci.ch,&ci.style,text_direction,measured_root,is_cjk_char(ci.ch),is_rotate);
 
                 // 열 높이 초과 시 렌더링 중단
                 if char_y + advance > col_bottom + 0.5 {
                     break;
                 }
-
-                let char_width = if is_cjk_char(ci.ch) || is_rotate {
-                    ci.style.font_size
-                } else if needs_rotation {
-                    ci.style.font_size
-                } else {
-                    ci.style.font_size * 0.5
-                };
 
                 let char_x = col_x + (col.col_width - char_width) / 2.0;
                 // 기호 대체: 세로 형태 Unicode가 있으면 대체 문자를 사용 (회전 불필요)
@@ -3980,7 +3971,7 @@ impl LayoutEngine {
                             .get(ci.char_style_id as usize)
                             .map(|cs| cs.border_fill_id)
                             .unwrap_or(0),
-                        baseline: advance * 0.85,
+                        baseline,
                         field_marker: FieldMarkerType::None,
                         layout_positions: None,
                         display_text: None,

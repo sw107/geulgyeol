@@ -121,6 +121,8 @@ export interface PicturePropsApplyForm {
     marginRight?: string;
     marginBottom?: string;
     verticalAlign?: string;
+    writingDirection?: number;
+    writingDirectionEditable?: boolean;
   };
   shapeCorner: {
     customChecked: boolean;
@@ -324,11 +326,16 @@ function appendShapeTextBox(
   patch: PicturePropsPatch,
   props: ShapeProperties,
   form: PicturePropsApplyForm['shapeTextBox'],
+  preserveDisplay = false,
 ): void {
-  addChanged(patch, 'tbMarginLeft', mmToHwp(form.marginLeft), props.tbMarginLeft ?? 0);
-  addChanged(patch, 'tbMarginRight', mmToHwp(form.marginRight), props.tbMarginRight ?? 0);
-  addChanged(patch, 'tbMarginTop', mmToHwp(form.marginTop), props.tbMarginTop ?? 0);
-  addChanged(patch, 'tbMarginBottom', mmToHwp(form.marginBottom), props.tbMarginBottom ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginLeft', form.marginLeft, props.tbMarginLeft ?? 0);
+  else addChanged(patch, 'tbMarginLeft', mmToHwp(form.marginLeft), props.tbMarginLeft ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginRight', form.marginRight, props.tbMarginRight ?? 0);
+  else addChanged(patch, 'tbMarginRight', mmToHwp(form.marginRight), props.tbMarginRight ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginTop', form.marginTop, props.tbMarginTop ?? 0);
+  else addChanged(patch, 'tbMarginTop', mmToHwp(form.marginTop), props.tbMarginTop ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginBottom', form.marginBottom, props.tbMarginBottom ?? 0);
+  else addChanged(patch, 'tbMarginBottom', mmToHwp(form.marginBottom), props.tbMarginBottom ?? 0);
   addChanged(patch, 'tbVerticalAlign', form.verticalAlign ?? 'Top', props.tbVerticalAlign ?? 'Top');
 }
 
@@ -457,13 +464,19 @@ function appendNonOleShapePatch(
   form: PicturePropsApplyForm,
 ): void {
   const arcEditable=shapeProps.arcOutlineTypeSupported === true && form.arcOutline?.editable === true;
-  const preserveDisplay=arcEditable || (shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
+  const textboxEditable=shapeProps.tbVerticalWritingSupported === true && form.shapeTextBox.writingDirectionEditable === true;
+  const preserveDisplay=arcEditable || textboxEditable || (shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
+  if (textboxEditable && form.shapeTextBox.writingDirection !== undefined) {
+    const direction=form.shapeTextBox.writingDirection;
+    if (!Number.isInteger(direction) || direction<0 || direction>2) throw new Error('글상자 글자 방향을 선택해 주세요.');
+    addChanged(patch,'tbTextDirection',direction,shapeProps.tbTextDirection);
+  }
   if (arcEditable && form.arcOutline?.present) {
     const kind=form.arcOutline.activeIndex;
     if (!Number.isInteger(kind) || kind < 0 || kind > 2) throw new Error('호 경계선을 선택해 주세요.');
     addChanged(patch,'arcType',kind,shapeProps.arcType);
   }
-  appendShapeTextBox(patch, shapeProps, form.shapeTextBox);
+  appendShapeTextBox(patch, shapeProps, form.shapeTextBox, textboxEditable);
   appendTransform(patch, shapeProps, form.transform);
   appendShapeLine(patch, shapeProps, form.line, true,
     preserveDisplay);
