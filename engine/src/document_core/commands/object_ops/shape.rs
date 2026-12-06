@@ -558,6 +558,7 @@ impl DocumentCore {
                     ",\"gradientType\":{},\"gradientAngle\":{},\"gradientCenterX\":{},\"gradientCenterY\":{},\"gradientBlur\":{}",
                     g.gradient_type, g.angle, g.center_x, g.center_y, g.blur
                 ));
+                extra.push_str(&format!(",\"gradientColors\":{},\"gradientPositions\":{},\"gradientStepCenter\":{}",serde_json::to_string(&g.colors).unwrap(),serde_json::to_string(&g.positions).unwrap(),g.step_center));
             }
             extra.push_str(&format!(",\"fillAlpha\":{}", fill.alpha));
             // 그림자
@@ -618,8 +619,8 @@ impl DocumentCore {
         let arc_capability=parent_para_idx < self.document.sections[section_idx].paragraphs.len()
             && shape.supports_arc_outline_type();
         Ok(format!(
-            "{{{}{}{}{}{}{}{},\"shadowTransparencySupported\":{},\"arcOutlineTypeSupported\":{}}}",
-            common_json, tb_json, extra_json, round_json, connector_json, caption_json, arc_json, shadow_capability, arc_capability
+            "{{{}{}{}{}{}{}{},\"shadowTransparencySupported\":{},\"arcOutlineTypeSupported\":{},\"shapeGradientColorsSupported\":{}}}",
+            common_json, tb_json, extra_json, round_json, connector_json, caption_json, arc_json, shadow_capability, arc_capability, self.supports_shape_gradient_colors(section_idx,parent_para_idx,control_idx)
         ))
     }
     /// 글상자(Shape) 속성 변경 (네이티브).
@@ -1126,6 +1127,7 @@ impl DocumentCore {
                     ",\"gradientType\":{},\"gradientAngle\":{},\"gradientCenterX\":{},\"gradientCenterY\":{},\"gradientBlur\":{}",
                     g.gradient_type, g.angle, g.center_x, g.center_y, g.blur
                 ));
+                extra.push_str(&format!(",\"gradientColors\":{},\"gradientPositions\":{},\"gradientStepCenter\":{}",serde_json::to_string(&g.colors).unwrap(),serde_json::to_string(&g.positions).unwrap(),g.step_center));
             }
             extra.push_str(&format!(",\"fillAlpha\":{}", fill.alpha));
             extra.push_str(&format!(",\"shadowType\":{},\"shadowColor\":{},\"shadowOffsetX\":{},\"shadowOffsetY\":{},\"shadowAlpha\":{}",

@@ -4841,6 +4841,12 @@ impl HwpDocument {
     /// Shape(글상자) 속성을 조회한다.
     ///
     /// 반환: JSON `{ width, height, treatAsChar, tbMarginLeft, ... }`
+    #[wasm_bindgen(js_name = getShapeGradientState)]
+    pub fn get_shape_gradient_state(&self,sec:u32,para:u32,ci:u32)->Result<String,JsValue>{self.get_shape_gradient_state_native(sec as usize,para as usize,ci as usize).map_err(Into::into)}
+
+    #[wasm_bindgen(js_name = setShapeGradientColors)]
+    pub fn set_shape_gradient_colors(&mut self,sec:u32,para:u32,ci:u32,request:&str)->Result<String,JsValue>{self.set_shape_gradient_colors_native(sec as usize,para as usize,ci as usize,request).map_err(Into::into)}
+
     #[wasm_bindgen(js_name = getShapeProperties)]
     pub fn get_shape_properties(
         &self,

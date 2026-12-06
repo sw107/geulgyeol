@@ -132,6 +132,7 @@ export interface PicturePropsApplyForm {
     gradientChecked?: boolean;
     solidColors?: { face: string; pattern: string };
     patternType?: string;
+    gradientColors?: {present: boolean; editable: boolean; start: string; end: string};
     gradientType?: string;
     gradientAngle?: string;
     gradientCenterX?: string;
@@ -325,11 +326,16 @@ function appendShapeTextBox(
   patch: PicturePropsPatch,
   props: ShapeProperties,
   form: PicturePropsApplyForm['shapeTextBox'],
+  preserveDisplay = false,
 ): void {
-  addChanged(patch, 'tbMarginLeft', mmToHwp(form.marginLeft), props.tbMarginLeft ?? 0);
-  addChanged(patch, 'tbMarginRight', mmToHwp(form.marginRight), props.tbMarginRight ?? 0);
-  addChanged(patch, 'tbMarginTop', mmToHwp(form.marginTop), props.tbMarginTop ?? 0);
-  addChanged(patch, 'tbMarginBottom', mmToHwp(form.marginBottom), props.tbMarginBottom ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginLeft', form.marginLeft, props.tbMarginLeft ?? 0);
+  else addChanged(patch, 'tbMarginLeft', mmToHwp(form.marginLeft), props.tbMarginLeft ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginRight', form.marginRight, props.tbMarginRight ?? 0);
+  else addChanged(patch, 'tbMarginRight', mmToHwp(form.marginRight), props.tbMarginRight ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginTop', form.marginTop, props.tbMarginTop ?? 0);
+  else addChanged(patch, 'tbMarginTop', mmToHwp(form.marginTop), props.tbMarginTop ?? 0);
+  if (preserveDisplay) addChangedMm(patch, 'tbMarginBottom', form.marginBottom, props.tbMarginBottom ?? 0);
+  else addChanged(patch, 'tbMarginBottom', mmToHwp(form.marginBottom), props.tbMarginBottom ?? 0);
   addChanged(patch, 'tbVerticalAlign', form.verticalAlign ?? 'Top', props.tbVerticalAlign ?? 'Top');
 }
 
@@ -374,6 +380,26 @@ function appendSolidFill(
   }
 }
 
+function appendGradientColors(patch: PicturePropsPatch, props: ShapeProperties, form: PicturePropsApplyForm['shapeFill']): void {
+  const f=form.gradientColors!;
+  const parse=(raw: string)=>{if (!/^#[0-9a-f]{6}$/i.test(raw)) throw new Error('그러데이션 색을 선택해 주세요.');return hexToColorRef(raw);};
+  const start=parse(f.start),end=parse(f.end),colors=props.gradientColors;
+  const oldStart=colors?.[0]??0xffffff,oldEnd=colors?.[colors.length-1]??0;
+  if (f.editable && props.shapeGradientColorsSupported===true && form.gradientAngle!==undefined && !form.gradientAngle.trim()) throw new Error('기울임을 입력해 주세요.');
+  const angle=Number(form.gradientAngle??props.gradientAngle??90),oldAngle=props.gradientAngle??90;
+  const activate=props.fillType!=='gradient';
+  const changed=activate||start!==(oldStart&0xffffff)||end!==(oldEnd&0xffffff)||angle!==oldAngle;
+  if (!changed) return;
+  if (!f.editable||props.shapeGradientColorsSupported!==true) throw new Error('현재 도형의 그러데이션 색은 편집할 수 없습니다.');
+  if (!Number.isInteger(angle)||angle<0||angle>359) throw new Error('기울임은 0~359도 정수로 입력하세요.');
+  const next: Record<string, unknown>={};
+  if (activate) next.activate=true;
+  if (activate||start!==(oldStart&0xffffff))next.startColor=start;
+  if (activate||end!==(oldEnd&0xffffff))next.endColor=end;
+  if (activate||angle!==oldAngle)next.angle=angle;
+  patch.shapeGradient=next;
+}
+
 function appendGradientFill(
   patch: PicturePropsPatch,
   form: PicturePropsApplyForm['shapeFill'],
@@ -392,6 +418,16 @@ function appendShapeFill(
   preserveUnchangedDisplay = false,
 ): void {
   const fillType = shapeFillType(form);
+  if (fillType === 'gradient' && form.gradientColors?.present) {
+    // Retained type/centers/blur/step-center/stops are not template control defaults.
+    appendGradientColors(patch, props, form);
+    if (form.transparency !== undefined && Number(form.transparency) !== Math.round((props.fillAlpha ?? 0) * 100 / 255)) {
+      const percent=Number(form.transparency);
+      if (!Number.isInteger(percent)||percent<0||percent>100) throw new Error('투명도는 0~100% 정수로 입력하세요.');
+      addChanged(patch,'fillAlpha',Math.round(percent*255/100),props.fillAlpha);
+    }
+    return;
+  }
   addChanged(patch, 'fillType', fillType, props.fillType ?? 'none');
   if (fillType === 'solid') appendSolidFill(patch, form, props);
   if (fillType === 'gradient') appendGradientFill(patch, form);
@@ -458,13 +494,13 @@ function appendNonOleShapePatch(
   form: PicturePropsApplyForm,
 ): void {
   const arcEditable=shapeProps.arcOutlineTypeSupported === true && form.arcOutline?.editable === true;
-  const preserveDisplay=arcEditable || (shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
+  const preserveDisplay=form.shapeFill.gradientColors?.present === true || arcEditable || (shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
   if (arcEditable && form.arcOutline?.present) {
     const kind=form.arcOutline.activeIndex;
     if (!Number.isInteger(kind) || kind < 0 || kind > 2) throw new Error('호 경계선을 선택해 주세요.');
     addChanged(patch,'arcType',kind,shapeProps.arcType);
   }
-  appendShapeTextBox(patch, shapeProps, form.shapeTextBox);
+  appendShapeTextBox(patch, shapeProps, form.shapeTextBox, preserveDisplay);
   appendTransform(patch, shapeProps, form.transform);
   appendShapeLine(patch, shapeProps, form.line, true,
     preserveDisplay);
