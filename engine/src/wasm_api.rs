@@ -1231,7 +1231,13 @@ impl HwpDocument {
             .map_err(|e| e.into())
     }
 
-    /// 구역의 쪽 테두리/배경 설정을 변경하고 재페이지네이션한다.
+    /// 구역의 선택한 쪽 테두리/배경 설정을 조회한다.
+    #[wasm_bindgen(js_name = getPageBorderFillVariant)]
+    pub fn get_page_border_fill_variant(&self, section_idx: u32, variant: &str) -> Result<String, JsValue> {
+        self.get_page_border_fill_variant_native(section_idx as usize, variant).map_err(|e| e.into())
+    }
+
+    /// 구역의 선택한 쪽 테두리/배경 설정을 변경하고 재페이지네이션한다.
     #[wasm_bindgen(js_name = setPageBorderFill)]
     pub fn set_page_border_fill(
         &mut self,

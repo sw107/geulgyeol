@@ -417,6 +417,9 @@ fn serialize_section_def(
 
     // 추가 PAGE_BORDER_FILL (2번째, 3번째 등)
     for pbf in &sd.extra_page_border_fills {
+        // HWP5 slots are positional. Materialize an absent HWPX EVEN as its
+        // BOTH fallback without altering the live model or the following ODD.
+        let pbf = if pbf.is_absent_variant_placeholder { &sd.page_border_fill } else { pbf };
         records.push(Record {
             tag_id: tags::HWPTAG_PAGE_BORDER_FILL,
             level: level + 1,

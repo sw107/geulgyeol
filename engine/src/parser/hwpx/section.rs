@@ -1437,7 +1437,7 @@ fn push_page_border_fill(
             while sec_def.extra_page_border_fills.is_empty() {
                 sec_def
                     .extra_page_border_fills
-                    .push(PageBorderFill::default());
+                    .push(PageBorderFill { is_absent_variant_placeholder: true, ..Default::default() });
             }
             if sec_def.extra_page_border_fills.len() < 2 {
                 sec_def.extra_page_border_fills.push(page_border_fill);

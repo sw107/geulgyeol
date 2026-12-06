@@ -2954,7 +2954,8 @@ impl DocumentCore {
         let section_def =
             self.document.sections[sec_idx].logical_section_def(page_content.logical_section_para);
         let page_def = &section_def.page_def;
-        let page_border_fill = &section_def.page_border_fill;
+        let page_border_fill =
+            super::page_border_variant::for_page(section_def, page_content.page_number);
         let ml = hwpunit_to_px(page_def.margin_left as i32, self.dpi);
         let mr = hwpunit_to_px(page_def.margin_right as i32, self.dpi);
         let mt = hwpunit_to_px(page_def.margin_top as i32, self.dpi);
@@ -3221,6 +3222,14 @@ impl DocumentCore {
 
     /// 구역의 쪽 테두리/배경 설정을 JSON으로 반환한다.
     pub fn get_page_border_fill_native(&self, section_idx: usize) -> Result<String, HwpError> {
+        self.get_page_border_fill_variant_native(section_idx, "both")
+    }
+
+    pub fn get_page_border_fill_variant_native(
+        &self,
+        section_idx: usize,
+        variant: &str,
+    ) -> Result<String, HwpError> {
         use crate::document_core::helpers::{border_line_type_to_u8_val, color_ref_to_css};
         use crate::model::page::PageBorderUiBasis;
         use crate::model::style::FillType;
@@ -3230,7 +3239,8 @@ impl DocumentCore {
             .sections
             .get(section_idx)
             .ok_or_else(|| HwpError::RenderError(format!("구역 {} 범위 초과", section_idx)))?;
-        let pbf = &section.section_def.page_border_fill;
+        let variant = super::page_border_variant::Variant::parse(variant)?;
+        let pbf = variant.get(&section.section_def);
         let basis = match pbf.ui_basis {
             PageBorderUiBasis::Paper => "paper",
             PageBorderUiBasis::Page => "page",
@@ -3301,7 +3311,7 @@ impl DocumentCore {
         Ok(format!(
             "{{\"attr\":{},\"basis\":\"{}\",\"spacingLeft\":{},\"spacingRight\":{},\"spacingTop\":{},\"spacingBottom\":{},\
             \"borderFillId\":{},\"headerInside\":{},\"footerInside\":{},\"fillArea\":\"{}\",\
-            \"hideBorder\":{},\"hideFill\":{},\"supportsLinearGradient\":true,{} }}",
+            \"hideBorder\":{},\"hideFill\":{},\"supportsLinearGradient\":true,\"supportsPageParity\":true,\"pageVariant\":\"{}\",\"variantPresent\":{},{} }}",
             pbf.attr,
             basis,
             pbf.spacing_left,
@@ -3314,6 +3324,8 @@ impl DocumentCore {
             fill_area,
             section.section_def.hide_border,
             section.section_def.hide_fill,
+            variant.name(),
+            variant.present(&section.section_def),
             border_json,
         ))
     }
@@ -3329,13 +3341,53 @@ impl DocumentCore {
 
         // Validate the new page-only fill before allocating/changing any state.
         // Shared table/cell/paragraph fill parsing remains unchanged.
-        let gradient = super::page_gradient::from_request(json)?;
+        let (variant, explicit_variant) = super::page_border_variant::Variant::request(json)?;
         if section_idx >= self.document.sections.len() {
             return Err(HwpError::RenderError(format!(
                 "구역 {} 범위 초과",
                 section_idx
             )));
         }
+        // Keep the page-gradient parser's raw ambiguous-key rejection before
+        // an otherwise equal non-gradient request can take the no-op path.
+        if serde_json::from_str::<serde_json::Value>(json).is_ok_and(|request| {
+            request.get("fillType").and_then(|v| v.as_str()) != Some("gradient")
+        }) {
+            super::page_gradient::from_request(json)?;
+        }
+        if !explicit_variant {
+            if let Ok(request) = serde_json::from_str::<serde_json::Value>(json) {
+                let current: serde_json::Value = serde_json::from_str(
+                    &self.get_page_border_fill_native(section_idx)?,
+                ).unwrap();
+                if super::page_border_variant::unchanged(&request, &current) {
+                    return Ok(format!("{{\"ok\":true,\"changed\":false,\"pageCount\":{}}}", self.page_count()));
+                }
+            }
+        }
+        let inherited_json;
+        let json = if explicit_variant {
+            let mut request: serde_json::Value = serde_json::from_str(json)
+                .map_err(|_| HwpError::RenderError("쪽 테두리/배경 요청이 잘못됐습니다".into()))?;
+            let current: serde_json::Value = serde_json::from_str(
+                &self.get_page_border_fill_variant_native(section_idx, variant.name())?,
+            )
+            .unwrap();
+            if super::page_border_variant::unchanged(&request, &current) {
+                return Ok(format!("{{\"ok\":true,\"changed\":false,\"pageCount\":{}}}", self.page_count()));
+            }
+            if request.get("borderFillId").is_none() {
+                request
+                    .as_object_mut()
+                    .unwrap()
+                    .insert("borderFillId".into(), current["borderFillId"].clone());
+            }
+            inherited_json = request.to_string();
+            inherited_json.as_str()
+        } else {
+            json
+        };
+        let gradient = super::page_gradient::from_request(json)?;
         let desired_fill = gradient
             .as_ref()
             .map(|gradient| crate::model::style::Fill {
@@ -3392,7 +3444,7 @@ impl DocumentCore {
             .get_mut(section_idx)
             .ok_or_else(|| HwpError::RenderError(format!("구역 {} 범위 초과", section_idx)))?;
         let sd = &mut section.section_def;
-        let pbf = &mut sd.page_border_fill;
+        let mut pbf = variant.get(sd).clone();
 
         if let Some(v) = json_i16(json, "spacingLeft") {
             pbf.spacing_left = v;
@@ -3448,12 +3500,12 @@ impl DocumentCore {
         let hide_first = apply_page == "exceptFirst";
         if let Some(v) = json_bool(json, "hideBorder") {
             sd.hide_border = v;
-        } else {
+        } else if !explicit_variant || json_str(json, "applyPage").is_some() {
             sd.hide_border = hide_first;
         }
         if let Some(v) = json_bool(json, "hideFill") {
             sd.hide_fill = v;
-        } else {
+        } else if !explicit_variant || json_str(json, "applyPage").is_some() {
             sd.hide_fill = hide_first;
         }
 
@@ -3477,11 +3529,13 @@ impl DocumentCore {
             pbf.attr = (pbf.attr & 0x0000_001f) | (raw & !0x0000_001f);
         }
 
+        variant.put(sd, pbf);
         let updated_sd = sd.clone();
         if let Some(para) = section.paragraphs.get_mut(0) {
             for ctrl in &mut para.controls {
                 if let Control::SectionDef(ref mut ctrl_sd) = ctrl {
                     ctrl_sd.page_border_fill = updated_sd.page_border_fill.clone();
+                    ctrl_sd.extra_page_border_fills = updated_sd.extra_page_border_fills.clone();
                     ctrl_sd.hide_border = updated_sd.hide_border;
                     ctrl_sd.hide_fill = updated_sd.hide_fill;
                     ctrl_sd.flags = updated_sd.flags;
@@ -3492,7 +3546,7 @@ impl DocumentCore {
 
         section.raw_stream = None;
         let page_count = self.recompose_and_paginate();
-        Ok(format!("{{\"ok\":true,\"pageCount\":{}}}", page_count))
+        Ok(format!("{{\"ok\":true,\"changed\":true,\"pageCount\":{}}}", page_count))
     }
 
     /// 구역의 용지 설정(PageDef)을 HWPUNIT 원본값으로 반환 (네이티브 에러 타입)
@@ -7428,8 +7482,10 @@ impl DocumentCore {
             .sections
             .get(page_content.section_index)
             .map(|s| {
-                &s.logical_section_def(page_content.logical_section_para)
-                    .page_border_fill
+                super::page_border_variant::for_page(
+                    s.logical_section_def(page_content.logical_section_para),
+                    page_content.page_number,
+                )
             });
         let outline_num_id = self
             .document

@@ -2,7 +2,7 @@ import { ModalDialog } from './dialog';
 import type { EventBus } from '@/core/event-bus';
 import type { CommandServices } from '@/command/types';
 import { applyThroughRouter } from './dialog-apply';
-import type { PageBorderFillSettings, BorderLineProps } from '@/core/types';
+import type { PageBorderFillSettings, PageBorderVariant, BorderLineProps } from '@/core/types';
 import type { WasmBridge } from '@/core/wasm-bridge';
 import { pageBackgroundForm, buildPageBackgroundPatch } from './page-background-model';
 import type { PageBackgroundForm } from './page-background-model';
@@ -34,6 +34,9 @@ export class PageBorderDialog extends ModalDialog {
   private tabs: HTMLButtonElement[] = [];
   private panels: HTMLDivElement[] = [];
   private settings!: PageBorderFillSettings;
+  private currentVariant: PageBorderVariant = 'both';
+  private kindControls: HTMLInputElement[][] = [];
+  private initialForm?: string;
 
   private borderNoneCheck!: HTMLInputElement;
   private lineTypeSelect!: HTMLSelectElement;
@@ -121,6 +124,8 @@ export class PageBorderDialog extends ModalDialog {
   }
 
   protected onConfirm(): boolean {
+    if (this.initialForm !== undefined && this.formSnapshot() === this.initialForm) return true;
+    const initial = this.initialForm ? JSON.parse(this.initialForm) : null;
     const applyPage = this.radioValue('page-border-apply', 'all');
     let background: Partial<PageBorderFillSettings>;
     try {
@@ -132,10 +137,10 @@ export class PageBorderDialog extends ModalDialog {
     const next: Partial<PageBorderFillSettings> = {
       ...this.settings,
       basis: this.basisPaper.checked ? 'paper' : 'page',
-      spacingLeft: mmToHwp(parseFloat(this.spacingInputs.Left.value)),
-      spacingRight: mmToHwp(parseFloat(this.spacingInputs.Right.value)),
-      spacingTop: mmToHwp(parseFloat(this.spacingInputs.Top.value)),
-      spacingBottom: mmToHwp(parseFloat(this.spacingInputs.Bottom.value)),
+      spacingLeft: initial?.spacing.Left === this.spacingInputs.Left.value ? this.settings.spacingLeft : mmToHwp(parseFloat(this.spacingInputs.Left.value)),
+      spacingRight: initial?.spacing.Right === this.spacingInputs.Right.value ? this.settings.spacingRight : mmToHwp(parseFloat(this.spacingInputs.Right.value)),
+      spacingTop: initial?.spacing.Top === this.spacingInputs.Top.value ? this.settings.spacingTop : mmToHwp(parseFloat(this.spacingInputs.Top.value)),
+      spacingBottom: initial?.spacing.Bottom === this.spacingInputs.Bottom.value ? this.settings.spacingBottom : mmToHwp(parseFloat(this.spacingInputs.Bottom.value)),
       borderLeft: this.borderNoneCheck.checked ? noneBorder() : { ...this.borderEdits.Left },
       borderRight: this.borderNoneCheck.checked ? noneBorder() : { ...this.borderEdits.Right },
       borderTop: this.borderNoneCheck.checked ? noneBorder() : { ...this.borderEdits.Top },
@@ -151,6 +156,22 @@ export class PageBorderDialog extends ModalDialog {
     // imported gradient/image variants outside this dialog's authoring scope.
     for (const key of ['fillType', 'fillColor', 'patternColor', 'patternType', 'gradient', 'supportsLinearGradient'] as const) delete next[key];
     Object.assign(next, background);
+    if (this.settings.supportsPageParity === true) {
+      // Omit unchanged shared flags, exact native geometry and unsupported
+      // imported attributes. Editing a variant must not normalize another one.
+      if (initial?.applyPage === applyPage) {
+        delete next.hideBorder; delete next.hideFill; delete next.applyPage;
+      }
+      if (initial && initial.borderNone === this.borderNoneCheck.checked
+        && JSON.stringify(initial.borders) === JSON.stringify(this.borderEdits)) {
+        for (const side of ALL_SIDES) delete next[`border${side}`];
+      }
+      for (const key of ['attr', 'basis', 'spacingLeft', 'spacingRight', 'spacingTop', 'spacingBottom', 'headerInside', 'footerInside', 'fillArea'] as const) {
+        if (next[key] === this.settings[key]) delete next[key];
+      }
+      next.pageVariant = this.currentVariant;
+    } else delete next.pageVariant;
+    delete next.supportsPageParity; delete next.variantPresent;
 
     // [쪽 테두리/배경 이관] snapshot 으로 라우팅(#2077 동형). services 미주입 시 직접 적용 fallback.
     const apply = () => this.wasm.setPageBorderFill(this.sectionIdx, next);
@@ -158,7 +179,7 @@ export class PageBorderDialog extends ModalDialog {
       services: this.services,
       label: 'PageBorderDialog',
       operationType: 'pageBorder',
-      operation: (ih) => { apply(); return ih.getCursorPosition(); },
+      operation: (ih) => { const result = apply(); return result?.changed === false ? null : ih.getCursorPosition(); },
       fallback: () => { apply(); this.eventBus.emit('document-changed'); },
     });
   }
@@ -286,12 +307,19 @@ export class PageBorderDialog extends ModalDialog {
 
   private kindGroup(): HTMLElement {
     const group = this.group('테두리/배경 종류');
-    const both = this.radio('page-border-kind', 'both', '양쪽');
-    const odd = this.radio('page-border-kind', 'odd', '홀수 쪽');
-    const even = this.radio('page-border-kind', 'even', '짝수 쪽');
-    odd.disabled = true;
-    even.disabled = true;
+    const name = `page-border-kind-${this.kindControls.length}`;
+    const both = this.radio(name, 'both', '양쪽');
+    const odd = this.radio(name, 'odd', '홀수 쪽');
+    const even = this.radio(name, 'even', '짝수 쪽');
+    this.kindControls.push([both, odd, even]);
+    for (const control of [both, odd, even]) {
+      control.disabled = control.value !== 'both' && this.settings?.supportsPageParity !== true;
+      control.addEventListener('change', () => { if (control.checked) this.selectVariant(control.value as PageBorderVariant); });
+    }
     group.append(this.radioRow(both), this.radioRow(odd), this.radioRow(even));
+    const help = document.createElement('p');
+    help.textContent = '양쪽 설정을 변경하면 홀수·짝수의 개별 설정도 양쪽 설정으로 바뀝니다.';
+    group.appendChild(help);
     return group;
   }
 
@@ -329,9 +357,8 @@ export class PageBorderDialog extends ModalDialog {
   }
 
   private populate(): void {
-    this.dialog
-      .querySelectorAll<HTMLInputElement>('input[name="page-border-kind"][value="both"]')
-      .forEach(input => { input.checked = true; });
+    this.currentVariant = this.settings.pageVariant ?? 'both';
+    this.syncKindSelectors();
     this.basisPaper.checked = this.settings.basis === 'paper';
     const basisPage = this.dialog.querySelector<HTMLInputElement>('input[name="page-border-basis"][value="page"]');
     if (basisPage) basisPage.checked = this.settings.basis === 'page';
@@ -376,6 +403,42 @@ export class PageBorderDialog extends ModalDialog {
     if (fillArea) fillArea.checked = true;
 
     this.updateBorderPreview();
+    this.initialForm = this.formSnapshot();
+  }
+
+  private formSnapshot(): string {
+    return JSON.stringify({background: this.backgroundForm(), basis: this.basisPaper.checked,
+      spacing: Object.fromEntries(ALL_SIDES.map(side => [side, this.spacingInputs[side].value])),
+      borders: this.borderEdits, borderNone: this.borderNoneCheck.checked,
+      fillArea: this.fillAreaPaper.checked ? 'paper' : this.radioValue('page-border-fill-area', 'page'),
+      applyPage: this.radioValue('page-border-apply', 'all')});
+  }
+
+  private syncKindSelectors(): void {
+    for (const controls of this.kindControls) for (const control of controls) {
+      control.checked = control.value === this.currentVariant;
+      control.disabled = control.value !== 'both' && this.settings.supportsPageParity !== true;
+    }
+  }
+
+  private selectVariant(variant: PageBorderVariant): void {
+    if (variant === this.currentVariant || this.settings.supportsPageParity !== true) {
+      this.syncKindSelectors(); return;
+    }
+    if (this.initialForm !== undefined && this.formSnapshot() !== this.initialForm) {
+      this.syncKindSelectors();
+      showToast({message: '변경을 적용하거나 취소한 뒤 다른 종류를 선택하세요.'}); return;
+    }
+    try {
+      const settings = this.wasm.getPageBorderFill(this.sectionIdx, variant);
+      if (settings.supportsPageParity !== true || settings.pageVariant !== variant) throw new Error('쪽 설정을 읽지 못했습니다.');
+      this.settings = settings;
+      this.borderEdits = {Left: {...settings.borderLeft}, Right: {...settings.borderRight}, Top: {...settings.borderTop}, Bottom: {...settings.borderBottom}};
+      this.populate();
+    } catch (error) {
+      this.syncKindSelectors();
+      showToast({message: error instanceof Error ? error.message : '쪽 설정을 읽지 못했습니다.'});
+    }
   }
 
   private switchTab(idx: number): void {

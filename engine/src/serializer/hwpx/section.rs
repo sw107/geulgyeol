@@ -3658,8 +3658,8 @@ fn replace_page_pr(xml: &str, page_def: &crate::model::page::PageDef) -> String 
 fn replace_page_border_fill(xml: &str, sec_def: &crate::model::document::SectionDef) -> String {
     let entries: [(&str, Option<&crate::model::page::PageBorderFill>); 3] = [
         ("BOTH", Some(&sec_def.page_border_fill)),
-        ("EVEN", sec_def.extra_page_border_fills.first()),
-        ("ODD", sec_def.extra_page_border_fills.get(1)),
+        ("EVEN", sec_def.extra_page_border_fills.first().filter(|pbf| !pbf.is_absent_variant_placeholder)),
+        ("ODD", sec_def.extra_page_border_fills.get(1).filter(|pbf| !pbf.is_absent_variant_placeholder)),
     ];
     let mut out = xml.to_string();
     for (ty, pbf) in entries {
