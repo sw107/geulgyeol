@@ -487,7 +487,8 @@ function realFixture(existing) {
   const dispatcher = new CommandDispatcher(registry, {wasm: w, getContext: () => ({...context,
     ...caption.pictureCaptionAvailability(ih, w)}), getInputHandler: () => ih}, ih.eventBus);
   const captionData = (doc, pic) => {
-    const props = JSON.parse(doc.getPictureProperties(0, pic.paraIdx, pic.controlIdx));
+    // Caption creation/position and automatic numbering intentionally change source state.
+    const {pictureBorderTransparencyToken: _stateToken, ...props} = JSON.parse(doc.getPictureProperties(0, pic.paraIdx, pic.controlIdx));
     const text = props.hasCaption ? doc.getTextInCell(0, pic.paraIdx, pic.controlIdx, 0, 0, 0, 10000) : null;
     const numberedText = JSON.parse(doc.getPageTextLayout(0)).runs.filter(run => run.parentParaIdx === pic.paraIdx && run.controlIdx === pic.controlIdx).map(run => run.text).join('');
     return {props, text, numberedText, image: Buffer.from(doc.getControlImageData(0, pic.paraIdx, '[]', pic.controlIdx)),
