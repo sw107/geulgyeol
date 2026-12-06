@@ -68,6 +68,10 @@ pub enum BindingMethod {
 /// 쪽 테두리/배경 (HWPTAG_PAGE_BORDER_FILL)
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct PageBorderFill {
+    /// Parser-only hole before an ODD-only HWPX variant. A real empty EVEN
+    /// record is distinct. This marker is never an on-disk HWP/HWPX attribute.
+    #[serde(skip)]
+    pub is_absent_variant_placeholder: bool,
     /// 속성 비트 플래그
     pub attr: u32,
     /// 왼쪽 간격

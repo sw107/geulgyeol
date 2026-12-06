@@ -140,6 +140,7 @@ fn hwp3_page_border_fill(
     // 저장된 border_margin은 쪽 테두리와 본문 사이의 간격이므로 HWP5 모델의
     // Page/BodyBased로 정규화한다. (Task #1129 Stage 24)
     crate::model::page::PageBorderFill {
+        is_absent_variant_placeholder: false,
         attr: 0x01,
         spacing_left: hwp3_border_spacing_hu(doc_info.border_margin_left),
         spacing_right: hwp3_border_spacing_hu(doc_info.border_margin_right),

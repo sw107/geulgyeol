@@ -862,12 +862,17 @@ export class WasmBridge {
     return JSON.parse(this.doc.setSectionDefAll(JSON.stringify(sectionDef)));
   }
 
-  getPageBorderFill(sectionIdx: number): PageBorderFillSettings {
+  getPageBorderFill(sectionIdx: number, variant: 'both' | 'even' | 'odd' = 'both'): PageBorderFillSettings {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
+    if (variant !== 'both') {
+      const getter = (this.doc as any).getPageBorderFillVariant;
+      if (typeof getter !== 'function') throw new Error('이 엔진은 홀수/짝수 쪽 설정을 지원하지 않습니다.');
+      return JSON.parse(getter.call(this.doc, sectionIdx, variant));
+    }
     return JSON.parse((this.doc as any).getPageBorderFill(sectionIdx));
   }
 
-  setPageBorderFill(sectionIdx: number, settings: Partial<PageBorderFillSettings>): { ok: boolean; pageCount: number } {
+  setPageBorderFill(sectionIdx: number, settings: Partial<PageBorderFillSettings>): { ok: boolean; pageCount: number; changed?: boolean } {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
     return JSON.parse((this.doc as any).setPageBorderFill(sectionIdx, JSON.stringify(settings)));
   }

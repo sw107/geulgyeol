@@ -96,7 +96,12 @@ export interface PageGradientFill {
 }
 
 /** WASM getPageBorderFill() 반환 타입 */
+export type PageBorderVariant = 'both' | 'even' | 'odd';
+
 export interface PageBorderFillSettings {
+  pageVariant?: PageBorderVariant;
+  variantPresent?: boolean;
+  supportsPageParity?: boolean;
   attr: number;
   basis: 'paper' | 'page';
   spacingLeft: number;
