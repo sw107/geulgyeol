@@ -137,6 +137,9 @@ export interface EndnoteShapeSettings {
   separatorColor: string;
   numbering: 'continue' | 'restartSection' | 'restartPage' | string;
   placement: 'documentEnd' | 'sectionEnd' | string;
+  numberCodeSuperscript?: boolean;
+  /** Older engines may preserve the flag without rendering it. */
+  numberCodeSuperscriptRenderingSupported?: boolean;
 }
 
 export interface NoteEditInfo {

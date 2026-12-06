@@ -12,6 +12,7 @@ pub mod canvas;
 pub mod canvaskit_policy;
 pub mod composer;
 pub mod equation;
+pub(crate) mod endnote_number;
 pub(crate) mod equation_tac_flow;
 pub mod float_placement;
 pub(crate) mod paragraph_spacing;

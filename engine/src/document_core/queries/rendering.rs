@@ -7511,8 +7511,10 @@ impl DocumentCore {
             .get(sec_idx)
             .map(|pr| pr.endnote_paragraphs.as_slice())
             .unwrap_or(&[]);
-        let combined_paragraphs: Vec<Paragraph>;
+        let mut combined_paragraphs: Vec<Paragraph>;
         let combined_composed: Vec<crate::renderer::composer::ComposedParagraph>;
+        let mut endnote_render_styles = None;
+        let mut endnote_render_style_ids = Vec::new();
         let (render_paragraphs, render_composed): (
             &[Paragraph],
             &[crate::renderer::composer::ComposedParagraph],
@@ -7520,7 +7522,33 @@ impl DocumentCore {
             (paragraphs, composed)
         } else {
             combined_paragraphs = paragraphs.iter().chain(en_paras.iter()).cloned().collect();
-            let en_composed: Vec<_> = en_paras
+            if let Some(pr) = self.pagination.get(sec_idx) {
+                for (index, source) in pr.endnote_para_sources.iter().enumerate() {
+                    if source.note_para_index != 0 {
+                        continue;
+                    }
+                    let Some(section) = self.document.sections.get(source.section_index) else {
+                        continue;
+                    };
+                    if !section.section_def.endnote_shape.number_code_superscript {
+                        continue;
+                    }
+                    let Some(Control::Endnote(note)) = section.paragraphs.get(source.para_index)
+                        .and_then(|p| p.controls.get(source.control_index)) else {
+                        continue;
+                    };
+                    let marker = crate::renderer::typeset::format_endnote_marker_text(note);
+                    if let Some(paragraph) = combined_paragraphs.get_mut(paragraphs.len() + index) {
+                        let ids = crate::renderer::endnote_number::project_small_number(
+                            paragraph,
+                            endnote_render_styles.get_or_insert_with(|| self.styles.clone()),
+                            &marker,
+                        )?;
+                        endnote_render_style_ids.push(ids);
+                    }
+                }
+            }
+            let en_composed: Vec<_> = combined_paragraphs[paragraphs.len()..]
                 .iter()
                 .map(|p| crate::renderer::composer::compose_paragraph(p))
                 .collect();
@@ -7538,7 +7566,7 @@ impl DocumentCore {
             header_paragraphs,
             footer_paragraphs,
             render_composed,
-            &self.styles,
+            endnote_render_styles.as_ref().unwrap_or(&self.styles),
             footnote_shape,
             &self.document.bin_data_content,
             active_mp,
@@ -7547,6 +7575,11 @@ impl DocumentCore {
             outline_num_id,
             wrap_around_paras,
         );
+        if !endnote_render_style_ids.is_empty() {
+            crate::renderer::endnote_number::restore_source_style_ids(
+                &mut tree.root, &endnote_render_style_ids,
+            );
+        }
         // 확장 바탕쪽 추가 렌더링
         for ext_mp in &extra_mps {
             self.layout_engine.build_master_page_into(

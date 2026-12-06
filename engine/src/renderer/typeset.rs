@@ -527,7 +527,7 @@ fn note_decoration_char(value: u16) -> Option<char> {
     }
 }
 
-fn format_endnote_marker_text(endnote: &crate::model::footnote::Endnote) -> String {
+pub(crate) fn format_endnote_marker_text(endnote: &crate::model::footnote::Endnote) -> String {
     let number = format_number(
         endnote.number,
         note_number_format_from_hwp_code(endnote.number_shape as u8),
