@@ -90,7 +90,7 @@ fn render_visibility(sd: &SectionDef) -> String {
     // 한글 2022 가 같은 문서를 HWPX 로 저장할 때 쓰는 어휘 그대로다(성북구 실측).
     let bf = |hide: bool, first: bool| {
         if hide {
-            "HIDE_ALL"
+            "HIDE_FIRST"
         } else if first {
             "SHOW_FIRST"
         } else {

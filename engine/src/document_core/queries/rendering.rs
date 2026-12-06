@@ -3308,6 +3308,12 @@ impl DocumentCore {
             }
         }
 
+        border_json.push_str(&format!(
+            ",\"supportsFirstPageOnly\":true,\"firstPageBorder\":{},\"firstPageFill\":{},\"applyPage\":\"{}\"",
+            section.section_def.first_page_border, section.section_def.first_page_fill,
+            super::page_border_visibility::kind(&section.section_def),
+        ));
+
         Ok(format!(
             "{{\"attr\":{},\"basis\":\"{}\",\"spacingLeft\":{},\"spacingRight\":{},\"spacingTop\":{},\"spacingBottom\":{},\
             \"borderFillId\":{},\"headerInside\":{},\"footerInside\":{},\"fillArea\":\"{}\",\
@@ -3348,6 +3354,9 @@ impl DocumentCore {
                 section_idx
             )));
         }
+        let visibility = super::page_border_visibility::request(
+            json, &self.document.sections[section_idx].section_def,
+        )?;
         // Keep the page-gradient parser's raw ambiguous-key rejection before
         // an otherwise equal non-gradient request can take the no-op path.
         if serde_json::from_str::<serde_json::Value>(json).is_ok_and(|request| {
@@ -3355,89 +3364,79 @@ impl DocumentCore {
         }) {
             super::page_gradient::from_request(json)?;
         }
-        if !explicit_variant {
-            if let Ok(request) = serde_json::from_str::<serde_json::Value>(json) {
-                let current: serde_json::Value = serde_json::from_str(
-                    &self.get_page_border_fill_native(section_idx)?,
-                ).unwrap();
-                if super::page_border_variant::unchanged(&request, &current) {
-                    return Ok(format!("{{\"ok\":true,\"changed\":false,\"pageCount\":{}}}", self.page_count()));
-                }
-            }
+        let current: serde_json::Value = serde_json::from_str(
+            &self.get_page_border_fill_variant_native(section_idx, variant.name())?,
+        ).unwrap();
+        let request = serde_json::from_str::<serde_json::Value>(json).ok();
+        let style_changed = request.as_ref().is_none_or(|value| {
+            !super::page_border_variant::style_unchanged(value, &current)
+        });
+        if request.as_ref().is_some_and(|value| super::page_border_variant::unchanged(value, &current)) {
+            return Ok(format!("{{\"ok\":true,\"changed\":false,\"pageCount\":{}}}", self.page_count()));
         }
         let inherited_json;
         let json = if explicit_variant {
-            let mut request: serde_json::Value = serde_json::from_str(json)
-                .map_err(|_| HwpError::RenderError("쪽 테두리/배경 요청이 잘못됐습니다".into()))?;
-            let current: serde_json::Value = serde_json::from_str(
-                &self.get_page_border_fill_variant_native(section_idx, variant.name())?,
-            )
-            .unwrap();
-            if super::page_border_variant::unchanged(&request, &current) {
-                return Ok(format!("{{\"ok\":true,\"changed\":false,\"pageCount\":{}}}", self.page_count()));
-            }
+            let mut request = request.ok_or_else(|| HwpError::RenderError("쪽 테두리/배경 요청이 잘못됐습니다".into()))?;
             if request.get("borderFillId").is_none() {
-                request
-                    .as_object_mut()
-                    .unwrap()
-                    .insert("borderFillId".into(), current["borderFillId"].clone());
+                request.as_object_mut().unwrap().insert("borderFillId".into(), current["borderFillId"].clone());
             }
             inherited_json = request.to_string();
             inherited_json.as_str()
-        } else {
-            json
-        };
-        let gradient = super::page_gradient::from_request(json)?;
-        let desired_fill = gradient
-            .as_ref()
-            .map(|gradient| crate::model::style::Fill {
-                fill_type: crate::model::style::FillType::Gradient,
-                gradient: Some(gradient.clone()),
-                ..Default::default()
-            })
-            .or_else(|| {
-                if json_str(json, "fillType").is_some() {
-                    return None;
-                }
-                json_u32(json, "borderFillId")
-                    .filter(|id| *id > 0)
-                    .and_then(|id| self.document.doc_info.border_fills.get(id as usize - 1))
-                    .map(|border| border.fill.clone())
-            });
-        let base_id = if gradient.is_some() {
-            let mut value: serde_json::Value = serde_json::from_str(json).unwrap();
-            value.as_object_mut().unwrap().remove("fillType");
-            self.create_border_fill_from_json(&value.to_string())
-        } else {
-            self.create_border_fill_from_json(json)
-        };
-        let border_fill_id = if let Some(fill) = desired_fill {
-            let mut border = self.document.doc_info.border_fills[base_id as usize - 1].clone();
-            border.raw_data = None;
-            border.fill = fill;
-            // The shared legacy equality helper ignores gradient stops. Compare
-            // the complete serialized brush here so two page gradients differ.
-            let existing = self
-                .document
-                .doc_info
-                .border_fills
-                .iter()
-                .position(|candidate| {
-                    crate::document_core::helpers::border_fills_equal(candidate, &border)
-                        && serde_json::to_value(&candidate.fill).unwrap()
-                            == serde_json::to_value(&border.fill).unwrap()
+        } else { json };
+        let border_fill_id = if style_changed {
+            let gradient = super::page_gradient::from_request(json)?;
+            let desired_fill = gradient
+                .as_ref()
+                .map(|gradient| crate::model::style::Fill {
+                    fill_type: crate::model::style::FillType::Gradient,
+                    gradient: Some(gradient.clone()),
+                    ..Default::default()
+                })
+                .or_else(|| {
+                    if json_str(json, "fillType").is_some() {
+                        return None;
+                    }
+                    json_u32(json, "borderFillId")
+                        .filter(|id| *id > 0)
+                        .and_then(|id| self.document.doc_info.border_fills.get(id as usize - 1))
+                        .map(|border| border.fill.clone())
                 });
-            if let Some(index) = existing {
-                (index + 1) as u16
+            let base_id = if gradient.is_some() {
+                let mut value: serde_json::Value = serde_json::from_str(json).unwrap();
+                value.as_object_mut().unwrap().remove("fillType");
+                self.create_border_fill_from_json(&value.to_string())
             } else {
-                self.document.doc_info.border_fills.push(border);
-                self.document.doc_info.raw_stream_dirty = true;
-                self.rebuild_resolved_styles();
-                self.document.doc_info.border_fills.len() as u16
-            }
-        } else {
-            base_id
-        };
+                self.create_border_fill_from_json(json)
+            };
+            let border_fill_id = if let Some(fill) = desired_fill {
+                let mut border = self.document.doc_info.border_fills[base_id as usize - 1].clone();
+                border.raw_data = None;
+                border.fill = fill;
+                // The shared legacy equality helper ignores gradient stops. Compare
+                // the complete serialized brush here so two page gradients differ.
+                let existing = self
+                    .document
+                    .doc_info
+                    .border_fills
+                    .iter()
+                    .position(|candidate| {
+                        crate::document_core::helpers::border_fills_equal(candidate, &border)
+                            && serde_json::to_value(&candidate.fill).unwrap()
+                                == serde_json::to_value(&border.fill).unwrap()
+                    });
+                if let Some(index) = existing {
+                    (index + 1) as u16
+                } else {
+                    self.document.doc_info.border_fills.push(border);
+                    self.document.doc_info.raw_stream_dirty = true;
+                    self.rebuild_resolved_styles();
+                    self.document.doc_info.border_fills.len() as u16
+                }
+            } else {
+                base_id
+            };
+            border_fill_id
+        } else { current["borderFillId"].as_u64().unwrap_or(0) as u16 };
         let section = self
             .document
             .sections
@@ -3496,17 +3495,14 @@ impl DocumentCore {
         pbf.attr = attr;
         pbf.border_fill_id = border_fill_id;
 
-        let apply_page = json_str(json, "applyPage").unwrap_or_else(|| "all".to_string());
-        let hide_first = apply_page == "exceptFirst";
-        if let Some(v) = json_bool(json, "hideBorder") {
-            sd.hide_border = v;
-        } else if !explicit_variant || json_str(json, "applyPage").is_some() {
-            sd.hide_border = hide_first;
-        }
-        if let Some(v) = json_bool(json, "hideFill") {
-            sd.hide_fill = v;
-        } else if !explicit_variant || json_str(json, "applyPage").is_some() {
-            sd.hide_fill = hide_first;
+        if let Some((hide, first)) = visibility {
+            sd.hide_border = hide;
+            sd.hide_fill = hide;
+            sd.first_page_border = first;
+            sd.first_page_fill = first;
+        } else {
+            if let Some(v) = json_bool(json, "hideBorder") { sd.hide_border = v; }
+            if let Some(v) = json_bool(json, "hideFill") { sd.hide_fill = v; }
         }
 
         let flags = &mut sd.flags;
@@ -3525,11 +3521,14 @@ impl DocumentCore {
         } else {
             *flags &= !0x0010;
         }
+        for (bit, enabled) in [(0x0100, sd.first_page_border), (0x0200, sd.first_page_fill)] {
+            if enabled { *flags |= bit; } else { *flags &= !bit; }
+        }
         if let Some(raw) = json_u32(json, "attr") {
             pbf.attr = (pbf.attr & 0x0000_001f) | (raw & !0x0000_001f);
         }
 
-        variant.put(sd, pbf);
+        if style_changed { variant.put(sd, pbf); }
         let updated_sd = sd.clone();
         if let Some(para) = section.paragraphs.get_mut(0) {
             for ctrl in &mut para.controls {
@@ -3538,6 +3537,8 @@ impl DocumentCore {
                     ctrl_sd.extra_page_border_fills = updated_sd.extra_page_border_fills.clone();
                     ctrl_sd.hide_border = updated_sd.hide_border;
                     ctrl_sd.hide_fill = updated_sd.hide_fill;
+                    ctrl_sd.first_page_border = updated_sd.first_page_border;
+                    ctrl_sd.first_page_fill = updated_sd.first_page_fill;
                     ctrl_sd.flags = updated_sd.flags;
                     break;
                 }
@@ -7654,6 +7655,21 @@ impl DocumentCore {
                 .collect();
             (&combined_paragraphs, &combined_composed)
         };
+
+        // Section visibility HIDE_FIRST combines with, rather than replaces,
+        // explicit PageHide controls. Render from a local projection only.
+        let mut first_page_content;
+        let section_visibility = &self.document.sections[page_content.section_index]
+            .logical_section_def(page_content.logical_section_para);
+        let page_content = if is_section_first_page
+            && (section_visibility.hide_border || section_visibility.hide_fill)
+        {
+            first_page_content = page_content.clone();
+            let hide = first_page_content.page_hide.get_or_insert_with(Default::default);
+            hide.hide_border |= section_visibility.hide_border;
+            hide.hide_fill |= section_visibility.hide_fill;
+            &first_page_content
+        } else { page_content };
 
         let mut tree = self.layout_engine.build_render_tree(
             page_content,
