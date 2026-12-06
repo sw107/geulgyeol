@@ -36,3 +36,11 @@
 - 기존 IPC 테스트 하나를 강화해 실제 trusted 검사 → 등록된 IPC listener → preload → same-origin parent reader → 명령/실행 가드 → 기존 본문 붙이기 snapshot callback까지 이어서 검사한다. 전송 채널이나 텍스트 전달이 끊기면 실패하며 Unicode/여러 줄 오프셋도 확인한다. 거절된 URL, 호스트 부재, parent 접근 실패는 포커스와 문서 작업을 바꾸지 않는다.
 - 변경 테스트 파일만 재실행해 **5 passed / 0 failed**. 독립 검토자도 같은 파일을 실행해 **5/5**를 확인했고 변경을 승인했다. 제품 코드나 편집 제한 조건은 바꾸지 않았다.
 - native IPC 전송과 WASM primitive는 대역이다. 앱 시작 시 설치, 실제 클립보드 붙이기 및 Undo/Redo의 GUI 검증을 대신하지 않는다. 메뉴 비활성 관찰 원인은 계속 **미확정**, 실제 앱 확인 전 **병합 보류**를 유지한다. 사용자 중단 GUI를 재시도하거나 대체 경로로 조작하지 않았다.
+
+
+## 2026-12-06 시작 연결 계약 추가 검증
+
+- [plain-text-paste-startup.test.cjs](../../desktop/tests/plain-text-paste-startup.test.cjs)는 제품 `main.cjs`를 VM에서 실행하고 실제 BrowserWindow 옵션에 연결된 preload 파일을 읽어 실행한다. 앱 시작 시 clipboard IPC 설치가 창 로드보다 먼저인지, preload의 reader가 등록된 채널에 연결되는지 확인한다.
+- 다른 발신자/프레임, 초기 about:blank, 다른 경로로 이동한 창, 파괴된 창은 OS clipboard를 읽기 전에 거절되는지 검사한다. Electron 창·asset server·IPC 전송·OS clipboard는 메모리 대역이며 앱·소켓·GUI를 열지 않는다.
+- 추가 테스트 **2 passed / 0 failed**. 독립 검토도 **2/2**를 확인했고 startup installer 누락·preload 채널 오류·window preload 옵션 누락을 주입하면 실패하는 것을 확인했다.
+- 기존 집중·메뉴 연결·새 시작 연결을 함께 실행해 **10 passed / 0 failed**. 제품 코드와 편집 제한 조건은 변경하지 않았다. 실제 네이티브 메뉴 비활성 원인은 계속 **미확정**, 실제 붙이기와 Undo/Redo는 **미검증**이며 실제 앱 확인 전 **병합 보류**다. 사용자 중단 GUI 호출은 재시도하거나 대체 경로로 조작하지 않았다.
