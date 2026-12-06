@@ -3130,7 +3130,10 @@ impl Renderer for SvgRenderer {
 
         // 원본 텍스트 렌더링
         for (char_idx, cluster_str) in clusters.iter() {
-            if cluster_str == " " || cluster_str == "\t" {
+            let is_whitespace = cluster_str == " " || cluster_str == "\t";
+            let preserve_whitespace =
+                is_whitespace && self.profile == crate::paint::RenderProfile::Print;
+            if is_whitespace && !preserve_whitespace {
                 continue;
             }
             // [#6127] 한컴 사각 안 숫자(U+F02B1~F02C4) 평문 폴백 — web_canvas
@@ -3177,13 +3180,23 @@ impl Renderer for SvgRenderer {
                 continue;
             }
             let char_x = x + char_positions[*char_idx];
-            let length_attrs = svg_cluster_text_length_attrs(
-                cluster_str,
-                cluster_advance(*char_idx, cluster_str),
-                style,
-                script_advance_scale,
-                ratio,
-            );
+            let length_attrs = if preserve_whitespace {
+                // Keep the source character once. SVG's legacy whitespace rules
+                // display a tab as a blank; fit that blank to the supplied layout
+                // advance without moving any independently positioned glyph.
+                format!(
+                    " xml:space=\"preserve\"{}",
+                    svg_advance_length_attrs(cluster_advance(*char_idx, cluster_str), ratio)
+                )
+            } else {
+                svg_cluster_text_length_attrs(
+                    cluster_str,
+                    cluster_advance(*char_idx, cluster_str),
+                    style,
+                    script_advance_scale,
+                    ratio,
+                )
+            };
             let common_attrs = attrs_for_cluster(cluster_str, &color);
 
             if has_ratio {
@@ -3598,6 +3611,10 @@ fn svg_text_length_attrs(cluster_str: &str, cluster_advance: f64, scale_x: f64) 
     {
         return String::new();
     }
+    svg_advance_length_attrs(cluster_advance, scale_x)
+}
+
+fn svg_advance_length_attrs(cluster_advance: f64, scale_x: f64) -> String {
     if !cluster_advance.is_finite() || cluster_advance <= 0.0 {
         return String::new();
     }

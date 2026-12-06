@@ -1,5 +1,102 @@
 use super::*;
 
+fn print_whitespace_svg(text: &str, style: &TextStyle, positions: Option<&[f64]>) -> String {
+    let mut renderer = SvgRenderer::new();
+    renderer.profile = crate::paint::RenderProfile::Print;
+    renderer.begin_page(800.0, 600.0);
+    renderer.draw_text_positioned(text, 10.0, 20.0, style, positions);
+    renderer.end_page();
+    renderer.output().to_string()
+}
+
+fn print_whitespace_text(svg: &str) -> String {
+    let document = roxmltree::Document::parse(svg).unwrap();
+    document.descendants().filter(|node| node.has_tag_name("text"))
+        .map(|node| node.text().unwrap_or("")).collect()
+}
+
+#[test]
+fn print_whitespace_preserves_source_spaces_tabs_and_unicode_clusters() {
+    for text in ["A B", "A  B", " A", "A ", " \t A \t ", " \t ", "가 가 🙂 e\u{301}\t"] {
+        let svg = print_whitespace_svg(text, &TextStyle::default(), None);
+        assert_eq!(print_whitespace_text(&svg), text, "source whitespace must survive: {text:?}");
+        let document = roxmltree::Document::parse(&svg).unwrap();
+        for node in document.descendants().filter(|node| node.has_tag_name("text")) {
+            if matches!(node.text(), Some(" " | "\t")) {
+                assert_eq!(node.attribute(("http://www.w3.org/XML/1998/namespace", "space")), Some("preserve"));
+            }
+        }
+    }
+}
+
+#[test]
+fn print_whitespace_preserves_explicit_positions_advance_and_underline_for_ratios() {
+    use crate::model::style::UnderlineType;
+    // A=9px, space=11px, tab=20px, B=12px; renderer must not remeasure this layout.
+    for (ratio, effective_scale) in [(1.0_f64, 1.0_f64), (1.25, 1.25), (0.75, 0.75_f64.sqrt())] {
+        let style = TextStyle { ratio, font_size: 16.0, underline: UnderlineType::Bottom, ..Default::default() };
+        let svg = print_whitespace_svg("A \tB", &style, Some(&[0.0, 9.0, 20.0, 40.0, 52.0]));
+        let document = roxmltree::Document::parse(&svg).unwrap();
+        let nodes: Vec<_> = document.descendants().filter(|node| node.has_tag_name("text")).collect();
+        assert_eq!(nodes.len(), 4);
+        for (node, (text, x, advance)) in nodes.iter().zip([("A", 10.0, 9.0), (" ", 19.0, 11.0), ("\t", 30.0, 20.0), ("B", 50.0, 12.0)]) {
+            assert_eq!(node.text(), Some(text));
+            if ratio == 1.0 {
+                assert_eq!(node.attribute("x").unwrap().parse::<f64>().unwrap(), x);
+                assert_eq!(node.attribute("y"), Some("20"));
+            } else {
+                assert_eq!(node.attribute("transform"), Some(format!("translate({x},20) scale({effective_scale:.4},1)").as_str()));
+            }
+            let fitted = node.attribute("textLength").unwrap().parse::<f64>().unwrap() * effective_scale;
+            assert!((fitted - advance).abs() < 0.0001, "{text:?} advance: {fitted} != {advance}");
+        }
+        let underline = document.descendants().find(|node| node.has_tag_name("line")).unwrap();
+        assert_eq!(underline.attribute("x1"), Some("10"));
+        assert_eq!(underline.attribute("x2"), Some("62"));
+    }
+}
+
+#[test]
+fn print_whitespace_is_original_text_once_and_does_not_change_shadow_glyphs() {
+    let style = TextStyle { shadow_type: 1, shadow_color: 0x0000ff, shadow_offset_x: 3.0,
+        shadow_offset_y: 4.0, ..Default::default() };
+    let svg = print_whitespace_svg("A \tB", &style, Some(&[0.0, 9.0, 20.0, 40.0, 52.0]));
+    let document = roxmltree::Document::parse(&svg).unwrap();
+    let nodes: Vec<_> = document.descendants().filter(|node| node.has_tag_name("text")).collect();
+    let original: String = nodes.iter().filter(|node| node.attribute("fill") == Some("#000000")).map(|node| node.text().unwrap_or("")).collect();
+    let shadow: String = nodes.iter().filter(|node| node.attribute("fill") == Some("#ff0000")).map(|node| node.text().unwrap_or("")).collect();
+    assert_eq!(original, "A \tB");
+    assert_eq!(shadow, "AB", "do not create duplicate whitespace in the shadow pass");
+    let shadow_positions: Vec<_> = nodes.iter().filter(|node| node.attribute("fill") == Some("#ff0000"))
+        .map(|node| (node.attribute("x"), node.attribute("y"), node.attribute("textLength"))).collect();
+    assert_eq!(shadow_positions, vec![(Some("13"), Some("24"), Some("9.0000")), (Some("53"), Some("24"), Some("12.0000"))]);
+}
+
+#[test]
+fn print_whitespace_keeps_other_profiles_and_nonwhitespace_nodes_unchanged() {
+    let style = TextStyle::default();
+    let text = "A · \u{F02B1} B";
+    let mut legacy = SvgRenderer::new();
+    legacy.begin_page(800.0, 600.0);
+    legacy.draw_text(text, 10.0, 20.0, &style);
+    legacy.end_page();
+    for profile in [crate::paint::RenderProfile::Screen, crate::paint::RenderProfile::HighQuality, crate::paint::RenderProfile::FastPreview] {
+        let mut renderer = SvgRenderer::new(); renderer.profile = profile;
+        renderer.begin_page(800.0, 600.0); renderer.draw_text(text, 10.0, 20.0, &style); renderer.end_page();
+        assert_eq!(renderer.output(), legacy.output(), "non-Print profile must remain byte-identical");
+    }
+    let printed = print_whitespace_svg(text, &style, None);
+    let document = roxmltree::Document::parse(&printed).unwrap();
+    let mut without_whitespace = printed.clone();
+    let mut ranges: Vec<_> = document.descendants().filter(|node| node.has_tag_name("text") && matches!(node.text(), Some(" " | "\t")))
+        .map(|node| node.range()).collect();
+    for range in ranges.drain(..).rev() {
+        // Each serialized node already terminates in a single newline.
+        without_whitespace.replace_range(range.start..range.end + 1, "");
+    }
+    assert_eq!(without_whitespace, legacy.output(), "new blank nodes must be the only output difference, including PUA and middle-dot visuals");
+}
+
 #[test]
 fn test_svg_begin_end_page() {
     let mut renderer = SvgRenderer::new();
