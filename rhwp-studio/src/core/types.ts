@@ -665,6 +665,8 @@ export interface ShapeProperties {
 
 /** WASM getEquationProperties() 반환 타입 */
 export interface EquationProperties {
+  /** Object supports the new bounded outer-margin contract; live context must also allow editing. */
+  canEditOuterMargins?: boolean;
   width?: number;
   height?: number;
   treatAsChar?: boolean;

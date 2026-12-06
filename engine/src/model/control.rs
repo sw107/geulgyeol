@@ -1222,3 +1222,79 @@ mod tests {
         assert!(!link.url.is_empty());
     }
 }
+
+impl Equation {
+    /// Authoring currently admits nonnegative signed-HWPUNIT outer margins.
+    pub(crate) fn supports_outer_margin_editing(&self) -> bool {
+        self.common.treat_as_char
+            && !self.common.locked
+            && self.attr & 1 == 0
+            && self.common.width > 0
+            && self.common.width <= i32::MAX as u32 - 65534
+            && self.common.height > 0
+            && self.common.height <= i32::MAX as u32 - 65534
+            && (1..=100).contains(&self.baseline)
+            && [
+                self.common.margin.left,
+                self.common.margin.right,
+                self.common.margin.top,
+                self.common.margin.bottom,
+            ]
+            .iter()
+            .all(|v| *v >= 0)
+    }
+    /// Retained inline margin geometry; unsupported signed/invalid imports keep legacy geometry.
+    pub(crate) fn renders_outer_margins(&self) -> bool {
+        self.common.treat_as_char
+            && self.attr & 1 == 0
+            && self.common.width > 0
+            && self.common.height > 0
+            && self.common.width <= i32::MAX as u32 - 65534
+            && self.common.height <= i32::MAX as u32 - 65534
+            && (1..=100).contains(&self.baseline)
+            && [
+                self.common.margin.left,
+                self.common.margin.right,
+                self.common.margin.top,
+                self.common.margin.bottom,
+            ]
+            .iter()
+            .all(|v| *v >= 0)
+    }
+    pub(crate) fn inline_outer_width_hu(&self) -> i32 {
+        self.common.width as i32
+            + if self.renders_outer_margins() {
+                i32::from(self.common.margin.left) + i32::from(self.common.margin.right)
+            } else {
+                0
+            }
+    }
+    pub(crate) fn inline_outer_height_hu(&self) -> i32 {
+        self.common.height as i32
+            + if self.renders_outer_margins() {
+                i32::from(self.common.margin.top) + i32::from(self.common.margin.bottom)
+            } else {
+                0
+            }
+    }
+    pub(crate) fn inline_outer_baseline_hu(&self) -> i32 {
+        if self.renders_outer_margins() {
+            // Multiply before dividing in a wide type: valid i32 extents can
+            // exceed i32 during the percentage intermediate.
+            let ascent = i64::from(self.common.height) * i64::from(self.baseline) / 100
+                + i64::from(self.common.margin.top);
+            i32::try_from(ascent).unwrap_or(self.common.height as i32)
+        } else {
+            (self.common.height as i32)
+                .saturating_mul(i32::from(self.baseline))
+                .saturating_div(100)
+        }
+    }
+    pub(crate) fn inline_outer_left_hu(&self) -> i32 {
+        if self.renders_outer_margins() {
+            i32::from(self.common.margin.left)
+        } else {
+            0
+        }
+    }
+}

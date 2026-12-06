@@ -5659,6 +5659,22 @@ export class InputHandler {
     document.execCommand('copy');
   }
 
+  /** Only the currently selected root-body inline equation can author margins. */
+  canEditEquationOuterMargins(sec: number, para: number, ci: number): boolean {
+    const pos = this.cursor.getPosition();
+    const ref = this.cursor.getSelectedPictureRef();
+    return this.editMode === 'normal' && !this.isComposing && !this.cursor.hasSelection()
+      && !this.cursor.isInCell() && !this.cursor.isInTextBox()
+      && !this.cursor.isInHeaderFooter() && !this.cursor.isInFootnote()
+      && !this.cursor.isInCellSelectionMode() && !this.cursor.isInTableObjectSelection()
+      && !this.isPictureCaptionEditing() && !this.isInField()
+      && pos.parentParaIndex === undefined && !pos.cellPath?.length
+      && this.cursor.isInPictureObjectSelection() && this.cursor.getSelectedPictureRefs().length === 1
+      && !!ref && ref.type === 'equation' && ref.sec === sec && ref.ppi === para && ref.ci === ci
+      && ref.cellIdx === undefined && ref.cellParaIdx === undefined && !ref.cellPath?.length
+      && !ref.noteRef && !ref.headerFooter;
+  }
+
   /** Date insertion deliberately starts with an unselected ordinary body cursor. */
   canInsertTodayDate(): boolean {
     const pos = this.cursor.getPosition();

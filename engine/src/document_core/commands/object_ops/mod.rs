@@ -8,6 +8,9 @@ mod chart;
 mod common;
 mod connector;
 mod equation;
+mod equation_margins;
+#[cfg(test)]
+mod equation_margins_tests;
 mod equation_cell;
 mod note;
 mod picture;

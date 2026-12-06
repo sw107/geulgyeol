@@ -2193,6 +2193,30 @@ fn char_level_break_hwp(
     (results, lw, line_max_fs)
 }
 
+/// Retained equation margins contribute independent ascent and descent. Only
+/// rows with vertical margins use this path; zero-margin legacy rows stay exact.
+fn equation_margin_row_metrics<'a>(
+    controls: impl Iterator<Item = &'a Control>,
+    height: i32,
+    baseline: i32,
+) -> Option<(i32, i32)> {
+    let controls: Vec<_> = controls.collect();
+    if !controls.iter().any(|c| matches!(c,Control::Equation(e) if e.renders_outer_margins() && (e.common.margin.top>0 || e.common.margin.bottom>0))) {return None;}
+    let mut ascent = baseline;
+    let mut descent = height - baseline;
+    for c in controls {
+        if let Some((_, h)) = inline_control_size_hwp(c) {
+            let a = match c {
+                Control::Equation(e) if e.renders_outer_margins() => e.inline_outer_baseline_hu(),
+                _ => baseline_distance_hwp(h),
+            };
+            ascent = ascent.max(a);
+            descent = descent.max(h - a);
+        }
+    }
+    Some((ascent.saturating_add(descent), ascent))
+}
+
 fn inline_control_line_height_hwp(para: &Paragraph) -> Option<i32> {
     para.controls
         .iter()
@@ -2200,7 +2224,7 @@ fn inline_control_line_height_hwp(para: &Paragraph) -> Option<i32> {
             Control::Picture(pic) if pic.common.treat_as_char => Some(pic.common.height as i32),
             Control::Shape(shape) if shape.common().treat_as_char => Some(shape.flow_height_hu()),
             Control::Table(table) if table.common.treat_as_char => Some(table.common.height as i32),
-            Control::Equation(eq) if eq.common.treat_as_char => Some(eq.common.height as i32),
+            Control::Equation(eq) if eq.common.treat_as_char => Some(eq.inline_outer_height_hu()),
             Control::Form(form) if form.common.treat_as_char => Some(form.height as i32),
             _ => None,
         })
@@ -2223,7 +2247,7 @@ fn inline_control_size_hwp(ctrl: &Control) -> Option<(i32, i32)> {
             (width, table.common.height as i32)
         }
         Control::Equation(eq) if eq.common.treat_as_char => {
-            (eq.common.width as i32, eq.common.height as i32)
+            (eq.inline_outer_width_hu(), eq.inline_outer_height_hu())
         }
         Control::Form(form) if form.common.treat_as_char => (form.width as i32, form.height as i32),
         _ => return None,
@@ -2252,11 +2276,9 @@ fn flow_inline_controls(para: &Paragraph) -> Vec<FlowInlineControl> {
             }
             let (width_hwp, height_hwp) = inline_control_size_hwp(control)?;
             let baseline_distance_hwp = match control {
-                Control::Equation(equation) if equation.baseline > 0 => Some(
-                    height_hwp
-                        .saturating_mul(i32::from(equation.baseline))
-                        .saturating_div(100),
-                ),
+                Control::Equation(equation) if equation.baseline > 0 => {
+                    Some(equation.inline_outer_baseline_hu())
+                }
                 _ => None,
             };
             (char_position < text_len).then_some(FlowInlineControl {
@@ -2656,14 +2678,10 @@ fn layout_paragraph_in_frame_impl(
                 .filter_map(|control| match control {
                     Control::Equation(equation)
                         if equation.common.treat_as_char
-                            && equation.common.height as i32 == height_hwp
+                            && equation.inline_outer_height_hu() == height_hwp
                             && equation.baseline > 0 =>
                     {
-                        Some(
-                            height_hwp
-                                .saturating_mul(i32::from(equation.baseline))
-                                .saturating_div(100),
-                        )
+                        Some(equation.inline_outer_baseline_hu())
                     }
                     _ => None,
                 })
@@ -2815,6 +2833,21 @@ fn layout_paragraph_in_frame_impl(
                     line_spacing_value,
                     dpi,
                 );
+                let margin_metrics = equation_margin_row_metrics(
+                    para.controls
+                        .iter()
+                        .zip(para.control_text_positions())
+                        .filter(|(_, pos)| {
+                            let raw = char_index_to_utf16_offset(para, *pos);
+                            segments.iter().any(|segment| {
+                                segment.text_range.contains(&raw)
+                                    || (*pos == text_chars.len() && segment.text_range.end == raw)
+                            }) || (frame.row_count() == first_row && text_chars.is_empty())
+                        })
+                        .map(|(c, _)| c),
+                    metrics.line_height,
+                    metrics.baseline_distance,
+                );
                 if let Some((height_hwp, baseline_distance_hwp)) = inline_metrics {
                     let inline_owns_row_height = height_hwp > metrics.line_height;
                     apply_inline_control_frame_height(&mut metrics, height_hwp);
@@ -2823,6 +2856,11 @@ fn layout_paragraph_in_frame_impl(
                             metrics.baseline_distance = baseline_distance_hwp;
                         }
                     }
+                }
+                if let Some((height, baseline)) = margin_metrics {
+                    metrics.line_height = height;
+                    metrics.text_height = height;
+                    metrics.baseline_distance = baseline;
                 }
                 if metrics.line_height != candidate_height {
                     candidate_height = metrics.line_height;
@@ -3792,6 +3830,12 @@ fn reflow_line_segs_impl(
             }
             line_specs.push((line_start, line_width, line_height));
 
+            let row_ends: Vec<_> = line_specs
+                .iter()
+                .skip(1)
+                .map(|(start, _, _)| *start)
+                .chain(std::iter::once(u32::MAX))
+                .collect();
             let orig_line_segs = para.line_segs.clone();
             let mut new_line_segs = Vec::with_capacity(line_specs.len());
             for (line_idx, (start_pos, _line_width, height_hwp)) in
@@ -3814,7 +3858,24 @@ fn reflow_line_segs_impl(
                         seg.tag
                     };
                 }
+                let next_start = row_ends[line_idx];
+                let row_controls = para
+                    .controls
+                    .iter()
+                    .zip(para.control_utf16_positions())
+                    .filter(|(_, start)| *start >= start_pos && *start < next_start)
+                    .map(|(c, _)| c);
+                let outer = equation_margin_row_metrics(
+                    row_controls,
+                    seg.line_height,
+                    seg.baseline_distance,
+                );
                 apply_inline_control_line_height(&mut seg, height_hwp);
+                if let Some((height, baseline)) = outer {
+                    seg.line_height = height;
+                    seg.text_height = height;
+                    seg.baseline_distance = baseline;
+                }
                 new_line_segs.push(seg);
             }
 
@@ -4058,6 +4119,20 @@ fn reflow_line_segs_impl(
             let (_, height_hwp) = forced_inline_line.expect("checked inline control");
             apply_inline_control_line_height(&mut text_seg, height_hwp);
         }
+        let row_controls = para
+            .controls
+            .iter()
+            .zip(para.control_text_positions())
+            .filter(|(_, pos)| {
+                (lb.start_idx..lb.end_idx).contains(pos)
+                    || (lb.end_idx == text_len && *pos == text_len)
+            })
+            .map(|(c, _)| c);
+        let outer = equation_margin_row_metrics(
+            row_controls,
+            text_seg.line_height,
+            text_seg.baseline_distance,
+        );
         if let Some(height_hwp) = inline_controls
             .iter()
             .filter(|control| {
@@ -4068,6 +4143,11 @@ fn reflow_line_segs_impl(
             .max()
         {
             apply_inline_control_line_height(&mut text_seg, height_hwp);
+        }
+        if let Some((height, baseline)) = outer {
+            text_seg.line_height = height;
+            text_seg.text_height = height;
+            text_seg.baseline_distance = baseline;
         }
         new_line_segs.push(text_seg);
 
@@ -4091,7 +4171,8 @@ fn reflow_line_segs_impl(
         new_line_segs.push(make_line_seg(0, 12.0));
     }
 
-    if forced_inline_line.is_none() && inline_controls.is_empty() {
+    if forced_inline_line.is_none() && inline_controls.is_empty()
+        && !para.controls.iter().any(|c| matches!(c,Control::Equation(e) if e.renders_outer_margins() && (e.common.margin.top>0 || e.common.margin.bottom>0))) {
         if let Some(height_hwp) = inline_control_line_height_hwp(para) {
             // 기존 인라인 TAC 개체는 해당 문단의 최초 line box에 남긴다.
             if let Some(seg) = new_line_segs.first_mut() {

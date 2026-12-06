@@ -3403,7 +3403,8 @@ impl LayoutEngine {
                     let row_y = (y + tac_row as f64 * (line_height + line_spacing_px)
                         - zero_endnote_boundary_result_shift)
                         .max(col_area_y);
-                    let inline_x = row_inline_x[tac_row];
+                    let inline_x =
+                        row_inline_x[tac_row] + hwpunit_to_px(eq.inline_outer_left_hu(), self.dpi);
                     let eq_y = if cell_ctx.is_some() {
                         (row_y + baseline - layout_box.baseline).max(row_y)
                     } else {
@@ -3446,7 +3447,12 @@ impl LayoutEngine {
                             cell_context: cell_ctx.clone(),
                             note_ref,
                         }),
-                        BoundingBox::new(inline_x, eq_y, tac_w, eq_h),
+                        BoundingBox::new(
+                            inline_x,
+                            eq_y,
+                            hwpunit_to_px(eq.common.width as i32, self.dpi),
+                            eq_h,
+                        ),
                     );
                     line_node.children.push(eq_node);
                     tree.set_inline_shape_position(
@@ -6882,7 +6888,12 @@ impl LayoutEngine {
                                         note_ref,
                                     },
                                 ),
-                                BoundingBox::new(x, eq_y, tac_w, eq_h),
+                                BoundingBox::new(
+                                    x + hwpunit_to_px(eq.inline_outer_left_hu(), self.dpi),
+                                    eq_y,
+                                    hwpunit_to_px(eq.common.width as i32, self.dpi),
+                                    eq_h,
+                                ),
                             );
                             line_node.children.push(eq_node);
                             // 인라인 좌표 등록 → shape_layout에서 이 수식을 스킵
@@ -6891,7 +6902,7 @@ impl LayoutEngine {
                                 para_index,
                                 tac_ci,
                                 cell_ctx.as_ref(),
-                                x,
+                                x + hwpunit_to_px(eq.inline_outer_left_hu(), self.dpi),
                                 eq_y,
                             );
                         }

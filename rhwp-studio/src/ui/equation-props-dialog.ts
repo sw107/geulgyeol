@@ -36,6 +36,9 @@ export class EquationPropertiesDialog {
   private noteRef?: NoteControlRef;
   private cellTarget?: EquationCellTarget;
   private props: EquationProperties | null = null;
+  private marginGeneration = 0;
+  private initialMarginDisplay: Record<string, string> = {};
+  private initialPropertyDisplay: Record<string, string> = {};
 
   private widthInput!: HTMLInputElement;
   private heightInput!: HTMLInputElement;
@@ -70,6 +73,7 @@ export class EquationPropertiesDialog {
     this.cellParaIdx = cellParaIdx;
     this.noteRef = noteRef;
     this.cellTarget = cellTarget;
+    this.marginGeneration = this.wasm.documentGeneration;
 
     try {
       this.props = noteRef
@@ -242,6 +246,9 @@ export class EquationPropertiesDialog {
     this.outerMarginBottomInput = this.textInput('0.00', true);
     marginFs.appendChild(this.row('왼쪽', this.outerMarginLeftInput, this.unit('mm'), this.label('오른쪽'), this.outerMarginRightInput, this.unit('mm')));
     marginFs.appendChild(this.row('위쪽', this.outerMarginTopInput, this.unit('mm'), this.label('아래쪽'), this.outerMarginBottomInput, this.unit('mm')));
+    const marginHint=document.createElement('p');
+    marginHint.textContent='편집 가능한 일반 본문 인라인 수식의 바깥 여백을 설정합니다. 입력 범위: 0~115.59 mm.';
+    marginFs.appendChild(marginHint);
     panel.appendChild(marginFs);
 
     const captionFs = this.fieldset('캡션');
@@ -304,6 +311,13 @@ export class EquationPropertiesDialog {
     this.outerMarginRightInput.value = formatMm(this.props.outerMarginRight ?? 0);
     this.outerMarginTopInput.value = formatMm(this.props.outerMarginTop ?? 0);
     this.outerMarginBottomInput.value = formatMm(this.props.outerMarginBottom ?? 0);
+    this.initialMarginDisplay = {};
+    for (const [key, input] of this.marginInputs()) {
+      this.initialMarginDisplay[key] = input.value;
+      input.disabled = !this.canEditMargins();
+      input.setAttribute('aria-label', {outerMarginLeft:'왼쪽 바깥 여백 (mm)',outerMarginRight:'오른쪽 바깥 여백 (mm)',outerMarginTop:'위쪽 바깥 여백 (mm)',outerMarginBottom:'아래쪽 바깥 여백 (mm)'}[key]!);
+      input.title = input.disabled ? '편집 가능한 일반 본문 인라인 수식에서 지원됩니다.' : '0~115.59 mm';
+    }
     this.captionPositionSelect.value = this.captionPositionLabel();
     this.captionWidthInput.value = this.props.hasCaption ? formatMm(this.props.captionWidth ?? 0) : '';
     this.captionSpacingInput.value = this.props.hasCaption ? formatMm(this.props.captionSpacing ?? 0) : '';
@@ -311,13 +325,48 @@ export class EquationPropertiesDialog {
     this.fontSizeInput.value = String(Math.round(this.props.fontSize / 100));
     this.colorInput.value = colorRefToHex(this.props.color);
     this.baselineInput.value = String(this.props.baseline ?? 0);
+    this.initialPropertyDisplay = {fontSize:this.fontSizeInput.value,color:this.colorInput.value,baseline:this.baselineInput.value,fontName:this.fontNameInput.value};
     this.scriptArea.value = this.props.script || '';
     this.switchTab(0);
+  }
+
+  private marginInputs(): [string, HTMLInputElement][] {
+    return [['outerMarginLeft',this.outerMarginLeftInput],['outerMarginRight',this.outerMarginRightInput],['outerMarginTop',this.outerMarginTopInput],['outerMarginBottom',this.outerMarginBottomInput]];
+  }
+
+  private canEditMargins(): boolean {
+    return this.props?.canEditOuterMargins === true && !this.noteRef && !this.cellTarget
+      && this.cellIdx === undefined && this.cellParaIdx === undefined
+      && this.marginGeneration === this.wasm.documentGeneration
+      && this.wasm.supportsEquationOuterMargins()
+      && this.services?.getContext().isEditable === true
+      && this.services.getInputHandler()?.canEditEquationOuterMargins(this.sec,this.para,this.ci) === true;
   }
 
   private handleOk(): void {
     if (!this.props) return;
 
+    const margins: Record<string, unknown> = {};
+    for (const [key,input] of this.marginInputs()) {
+      input.setCustomValidity('');
+      if (input.value === this.initialMarginDisplay[key]) continue;
+      if (!this.canEditMargins()) return;
+      const text=input.value.trim();
+      const mm=Number(text);
+      const hu=Math.round(mm * 7200 / 25.4);
+      if (!/^\d+(?:\.\d+)?$/.test(text) || !Number.isFinite(mm) || hu < 0 || hu > 32767) {
+        input.setCustomValidity('0~115.59 mm 범위의 숫자를 입력하세요.');
+        input.reportValidity();
+        return;
+      }
+      if (hu !== this.props[key as keyof EquationProperties]) margins[key]=hu;
+    }
+    if (Object.keys(margins).length > 0) {
+      try {
+        const current=this.wasm.getEquationProperties(this.sec,this.para,this.ci);
+        if (!current.canEditOuterMargins || current.instanceId !== this.props.instanceId) return;
+      } catch { return; }
+    }
     const fontSizeRaw = Math.max(1, Math.min(127, parseInt(this.fontSizeInput.value, 10) || 10));
     const fontSize = fontSizeRaw * 100;
     const color = hexToColorRef(this.colorInput.value);
@@ -325,19 +374,26 @@ export class EquationPropertiesDialog {
     const fontName = this.fontNameInput.value.trim();
 
     const updated: Record<string, unknown> = {};
-    if (fontSize !== this.props.fontSize) updated.fontSize = fontSize;
-    if (color !== this.props.color) updated.color = color;
-    if (baseline !== this.props.baseline) updated.baseline = baseline;
-    if (fontName && fontName !== this.props.fontName) updated.fontName = fontName;
+    if (this.fontSizeInput.value !== this.initialPropertyDisplay.fontSize && fontSize !== this.props.fontSize) updated.fontSize = fontSize;
+    if (this.colorInput.value !== this.initialPropertyDisplay.color && color !== this.props.color) updated.color = color;
+    if (this.baselineInput.value !== this.initialPropertyDisplay.baseline && baseline !== this.props.baseline) updated.baseline = baseline;
+    if (this.fontNameInput.value !== this.initialPropertyDisplay.fontName && fontName && fontName !== this.props.fontName) updated.fontName = fontName;
 
-    if (Object.keys(updated).length > 0) {
+    if (Object.keys(updated).length > 0 || Object.keys(margins).length > 0) {
       const applyProps = () => {
+        if (Object.keys(margins).length > 0 && !this.canEditMargins()) throw new Error('수식 편집 문맥이 변경되었습니다.');
+        if (Object.keys(updated).length > 0) {
         if (this.noteRef) {
           this.wasm.setNoteEquationProperties(this.noteRef, updated);
         } else if (this.cellTarget) {
           this.wasm.setEquationPropertiesInCell(this.sec, this.para, this.cellTarget, updated);
         } else {
           this.wasm.setEquationProperties(this.sec, this.para, this.ci, this.cellIdx, this.cellParaIdx, updated);
+        }
+        }
+        if (Object.keys(margins).length > 0) {
+          const result=this.wasm.setEquationOuterMargins(this.sec,this.para,this.ci,margins);
+          if (!result.ok) throw new Error('수식 바깥 여백을 적용하지 못했습니다.');
         }
       };
       try {
@@ -361,6 +417,7 @@ export class EquationPropertiesDialog {
         }
       } catch (err) {
         console.warn('[EquationProperties] 수식 속성 설정 실패:', err);
+        if (Object.keys(margins).length > 0) return;
       }
     }
     this.hide();
