@@ -4655,6 +4655,19 @@ impl HwpDocument {
         .map_err(|e| e.into())
     }
 
+    /// Change only outer margins of a root-body inline equation.
+    #[wasm_bindgen(js_name = setEquationOuterMargins)]
+    pub fn set_equation_outer_margins(
+        &mut self,
+        sec: u32,
+        para: u32,
+        ci: u32,
+        request: &str,
+    ) -> Result<String, JsValue> {
+        self.set_equation_outer_margins_native(sec as usize, para as usize, ci as usize, request)
+            .map_err(Into::into)
+    }
+
     /// 각주/미주 내부 수식 컨트롤의 속성을 조회한다.
     #[wasm_bindgen(js_name = getNoteEquationProperties)]
     pub fn get_note_equation_properties(

@@ -131,10 +131,16 @@ impl DocumentCore {
             concat!(
                 "{{{},\"script\":\"{}\",\"fontSize\":{},\"color\":{},",
                 "\"baseline\":{},\"fontName\":\"{}\",",
-                "\"hasCaption\":false,\"captionDirection\":\"None\",",
+                "\"canEditOuterMargins\":{},\"hasCaption\":false,\"captionDirection\":\"None\",",
                 "\"captionWidth\":0,\"captionSpacing\":0}}"
             ),
-            common_json, script_escaped, eq.font_size, eq.color, eq.baseline, font_name_escaped,
+            common_json,
+            script_escaped,
+            eq.font_size,
+            eq.color,
+            eq.baseline,
+            font_name_escaped,
+            eq.supports_outer_margin_editing(),
         )
     }
     pub(crate) fn apply_equation_properties(
@@ -521,5 +527,91 @@ mod tests {
             eq.raw_ctrl_data.is_empty(),
             "봉인 없는 raw_ctrl_data 는 비워져야 편집이 .hwp 저장에 반영된다"
         );
+    }
+}
+
+#[cfg(test)]
+mod outer_margin_tests {
+    use super::*;
+    #[test]
+    fn equation_outer_margins_reject_invalid_before_mutation_and_preserve_noop() {
+        let mut core = DocumentCore::new_empty();
+        core.create_blank_document_native().unwrap();
+        let r: serde_json::Value =
+            serde_json::from_str(&core.insert_equation_native(0, 0, 0, "x", 1000, 0).unwrap())
+                .unwrap();
+        let p = r["paraIdx"].as_u64().unwrap() as usize;
+        let c = r["controlIdx"].as_u64().unwrap() as usize;
+        let before = core.render_page_svg_native(0).unwrap();
+        let properties = core
+            .get_equation_properties_native(0, p, c, None, None)
+            .unwrap();
+        for request in [
+            "null",
+            "[]",
+            "{}",
+            r#"{"outerMarginLeft":null}"#,
+            r#"{"outerMarginLeft":true}"#,
+            r#"{"outerMarginLeft":"2"}"#,
+            r#"{"outerMarginLeft":2.5}"#,
+            r#"{"outerMarginLeft":-1}"#,
+            r#"{"outerMarginLeft":32768}"#,
+            r#"{"width":2}"#,
+        ] {
+            assert!(
+                core.set_equation_outer_margins_native(0, p, c, request)
+                    .is_err(),
+                "{request}"
+            );
+            assert_eq!(
+                core.get_equation_properties_native(0, p, c, None, None)
+                    .unwrap(),
+                properties
+            );
+            assert_eq!(core.render_page_svg_native(0).unwrap(), before);
+        }
+        core.set_equation_outer_margins_native(0, p, c, r#"{"outerMarginLeft":56}"#)
+            .unwrap();
+        assert_eq!(core.render_page_svg_native(0).unwrap(), before);
+        assert!(core
+            .set_equation_outer_margins_native(0, p, c + 100, r#"{"outerMarginLeft":2}"#)
+            .is_err());
+    }
+    #[test]
+    fn equation_outer_margins_preserve_explicit_object_size_and_reserve_flow() {
+        let mut core = DocumentCore::new_empty();
+        core.create_blank_document_native().unwrap();
+        let inserted: serde_json::Value =
+            serde_json::from_str(&core.insert_equation_native(0, 0, 0, "x", 1000, 0).unwrap())
+                .unwrap();
+        let p = inserted["paraIdx"].as_u64().unwrap() as usize;
+        let c = inserted["controlIdx"].as_u64().unwrap() as usize;
+        core.set_equation_properties_native(0, p, c, None, None, r#"{"width":2000,"height":1600}"#)
+            .unwrap();
+        let before = core
+            .get_equation_properties_native(0, p, c, None, None)
+            .unwrap();
+        core.set_equation_outer_margins_native(0,p,c,r#"{"outerMarginLeft":300,"outerMarginRight":600,"outerMarginTop":900,"outerMarginBottom":1200}"#).unwrap();
+        let after: serde_json::Value = serde_json::from_str(
+            &core
+                .get_equation_properties_native(0, p, c, None, None)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            after["width"], 2000,
+            "margin-only edit must not recalculate stored width; before={before}"
+        );
+        assert_eq!(after["height"], 1600);
+        let comp = &core.composed[0][p];
+        assert_eq!(
+            comp.tac_controls
+                .iter()
+                .find(|(_, _, i)| *i == c)
+                .unwrap()
+                .1,
+            2900
+        );
+        assert!(core.document.sections[0].paragraphs[p].line_segs[0].line_height >= 3700);
     }
 }

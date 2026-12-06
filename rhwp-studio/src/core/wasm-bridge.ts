@@ -2364,6 +2364,15 @@ export class WasmBridge {
     return JSON.parse(this.doc.getEquationProperties(sec, para, ci, cellIdx ?? -1, cellParaIdx ?? -1));
   }
 
+  supportsEquationOuterMargins(): boolean {
+    return !!this.doc && typeof (this.doc as any).setEquationOuterMargins === 'function';
+  }
+
+  setEquationOuterMargins(sec: number, para: number, ci: number, margins: Record<string, unknown>): {ok: boolean} {
+    if (!this.supportsEquationOuterMargins()) throw new Error('수식 바깥 여백 편집을 지원하지 않는 엔진입니다.');
+    return JSON.parse((this.doc as any).setEquationOuterMargins(sec, para, ci, JSON.stringify(margins)));
+  }
+
   getNoteEquationProperties(noteRef: import('./types').NoteControlRef): import('./types').EquationProperties {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
     return JSON.parse((this.doc as any).getNoteEquationProperties(

@@ -865,6 +865,7 @@ impl DocumentCore {
             offset: usize,
             page_index: u32,
             endnote_source: Option<&crate::renderer::pagination::EndnoteParaSource>,
+            dpi: f64,
         ) -> Option<CursorHit> {
             if !para.controls.iter().any(is_inline_cursor_control) {
                 return None;
@@ -886,6 +887,25 @@ impl DocumentCore {
             collect_inline_control_bboxes(
                 &tree.root, sec, para_idx, endnote_source, &mut control_bboxes,
             );
+            // Navigation stops surround the reserved inline slot. Selection and
+            // paint continue to use the intrinsic glyph box, including its inset.
+            for (ci, ctrl) in para.controls.iter().enumerate() {
+                if let Control::Equation(eq) = ctrl {
+                    if eq.renders_outer_margins() {
+                        if let Some((x, _, w, _)) = control_bboxes.get_mut(&ci) {
+                            *x -= crate::renderer::hwpunit_to_px(
+                                i32::from(eq.common.margin.left),
+                                dpi,
+                            );
+                            *w += crate::renderer::hwpunit_to_px(
+                                i32::from(eq.common.margin.left)
+                                    + i32::from(eq.common.margin.right),
+                                dpi,
+                            );
+                        }
+                    }
+                }
+            }
             let ctrl_positions = find_logical_control_positions(para);
             let raw_ctrl_positions = para.control_text_positions();
             let mut inline_controls = Vec::new();
@@ -1288,6 +1308,7 @@ impl DocumentCore {
                             char_offset,
                             page_num,
                             endnote_source,
+                            self.dpi,
                         ) {
                             return Ok(format!(
                                 "{{\"pageIndex\":{},\"x\":{:.1},\"y\":{:.1},\"height\":{:.1}}}",
