@@ -391,6 +391,27 @@ pub enum ShapeObject {
 }
 
 impl ShapeObject {
+    /// Bounded closure editing; existing path composition owns Arc geometry.
+    pub(crate) fn supports_arc_outline_type(&self) -> bool {
+        let Self::Arc(arc) = self else { return false; };
+        let c=&arc.common;let a=&arc.drawing.shape_attr;
+        let plain_fill=match arc.drawing.fill.effective_type() {
+            super::style::FillType::None => true,
+            super::style::FillType::Solid => arc.drawing.fill.solid.is_some_and(|s|s.pattern_type == -1),
+            _ => false,
+        };
+        arc.arc_type <= 2 && plain_fill && !c.treat_as_char
+            && c.width > 0 && c.height > 0 && c.width <= i32::MAX as u32 && c.height <= i32::MAX as u32
+            && matches!(c.text_wrap,TextWrap::InFrontOfText | TextWrap::BehindText)
+            && arc.drawing.text_box.is_none() && arc.drawing.caption.is_none()
+            && a.rotation_angle == 0 && !a.horz_flip && !a.vert_flip
+            && a.render_b.abs() < 1e-9 && a.render_c.abs() < 1e-9
+            && (a.render_sx-1.0).abs() < 1e-9 && (a.render_sy-1.0).abs() < 1e-9
+            && a.render_tx.abs() < 1e-9 && a.render_ty.abs() < 1e-9
+            && a.original_width > 0 && a.original_height > 0
+            && !a.original_width_was_zero && !a.current_width_was_zero
+    }
+
     /// Shadow transparency authoring shares the existing plain body rectangle
     /// geometry contract; only the known translated type1 is editable.
     pub(crate) fn supports_shadow_transparency(&self) -> bool {

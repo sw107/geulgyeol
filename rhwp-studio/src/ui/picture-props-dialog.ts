@@ -98,6 +98,19 @@ export class PicturePropsDialog {
         && ref.sec === this.sec && ref.ppi === this.para && ref.ci === this.ci
         && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
   }
+  private arcOutlineEditable(): boolean {
+    const context = this.services?.getContext();
+    const ih = this.services?.getInputHandler();
+    const ref = ih?.getSelectedPictureRef();
+    return this.objectType === 'shape' && !this.headerFooter && !this.cellPath
+      && this.shapeProps?.arcOutlineTypeSupported === true
+      && Boolean(context?.hasDocument && context.isEditable && context.editMode === 'normal'
+        && !context.isFormMode && context.inPictureObjectSelection && !context.inTable
+        && !context.inNestedTable && !context.inCellSelectionMode && !context.inTableObjectSelection)
+      && Boolean(ih && !ih.isMultiPictureSelection() && ref?.type === 'shape'
+        && ref.sec === this.sec && ref.ppi === this.para && ref.ci === this.ci
+        && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
+  }
 
   // ── 기본 탭 컨트롤 ──
   // 크기
@@ -977,6 +990,7 @@ export class PicturePropsDialog {
       btn.title = title;
       btn.disabled = true;
       btn.addEventListener('click', () => {
+        if (!this.arcOutlineEditable()) return;
         this.arcBtns.forEach((b, j) => b.classList.toggle('active', j === i));
       });
       arcRow.appendChild(btn);
@@ -2044,6 +2058,11 @@ export class PicturePropsDialog {
         transparency: this.shadowTransInput?.value,
         transparencyEditable: this.shadowTransparencyEditable(),
       },
+      arcOutline: {
+        present: this.arcBtns.length > 0,
+        activeIndex: this.arcBtns.findIndex(b => b.classList.contains('active')),
+        editable: this.arcOutlineEditable(),
+      },
       image: {
         scale: this.picScaleXInput
           ? { x: this.picScaleXInput.value, y: this.picScaleYInput?.value ?? '' }
@@ -2084,6 +2103,12 @@ export class PicturePropsDialog {
         );
         return;
       case 'body-shape': {
+        if ('arcType' in patch) {
+          const live=this.wasm.getShapeProperties(target.sec,target.para,target.ci);
+          if (!this.arcOutlineEditable() || live?.arcOutlineTypeSupported !== true) {
+            throw new Error('현재 호 도형의 경계선은 편집할 수 없습니다.');
+          }
+        }
         if ('shadowAlpha' in patch) {
           const live = this.wasm.getShapeProperties(target.sec,target.para,target.ci);
           if (!this.shadowTransparencyEditable() || live?.shadowTransparencySupported !== true) {
@@ -2091,6 +2116,10 @@ export class PicturePropsDialog {
           }
         }
         const result = this.wasm.setShapeProperties(target.sec, target.para, target.ci, patch);
+        if ('arcType' in patch) {
+          const actual=this.wasm.getShapeProperties(target.sec,target.para,target.ci)?.arcType;
+          if (!result?.ok || actual !== patch.arcType) throw new Error('호 경계선을 적용하지 못했습니다.');
+        }
         if ('shadowAlpha' in patch) {
           const actual = this.wasm.getShapeProperties(target.sec,target.para,target.ci)?.shadowAlpha;
           if (!result?.ok || actual !== patch.shadowAlpha) throw new Error('그림자 투명도를 적용하지 못했습니다.');
@@ -2269,6 +2298,11 @@ export class PicturePropsDialog {
       if (!isOle && this.arrowEndSelect && sp.arrowEnd !== undefined) this.arrowEndSelect.value = String(sp.arrowEnd);
       if (!isOle && this.arrowStartSizeSelect && sp.arrowStartSize !== undefined) this.arrowStartSizeSelect.value = String(sp.arrowStartSize);
       if (!isOle && this.arrowEndSizeSelect && sp.arrowEndSize !== undefined) this.arrowEndSizeSelect.value = String(sp.arrowEndSize);
+
+      this.arcBtns.forEach((button,index) => {
+        button.classList.toggle('active',index === sp.arcType);
+        button.disabled=!this.arcOutlineEditable();
+      });
 
       // 선 탭 — 모서리 곡률
       if (!isOle && this.cornerBtns.length > 0 && sp.roundRate !== undefined) {

@@ -619,6 +619,9 @@ export interface ObjectRef {
 
 /** WASM getShapeProperties() 반환 타입 */
 export interface ShapeProperties {
+  /** Dedicated native capability; absent on old SDKs. */
+  arcOutlineTypeSupported?: boolean;
+  arcType?: number;
   /** Absent on older engines; only the ordinary supported root rectangle advertises this. */
   shadowTransparencySupported?: boolean;
   shadowType?: number;
