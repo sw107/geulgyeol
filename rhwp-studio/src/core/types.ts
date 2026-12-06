@@ -619,6 +619,12 @@ export interface ObjectRef {
 
 /** WASM getShapeProperties() 반환 타입 */
 export interface ShapeProperties {
+  /** Raw COLORREFs and retained parameters; unsupported brushes remain read-only. */
+  gradientColors?: number[];
+  gradientPositions?: number[];
+  gradientStepCenter?: number;
+  shapeGradientColorsSupported?: boolean;
+
   /** Dedicated native capability; absent on old SDKs. */
   arcOutlineTypeSupported?: boolean;
   arcType?: number;

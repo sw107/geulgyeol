@@ -112,6 +112,28 @@ export class PicturePropsDialog {
         && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
   }
 
+  private gradientGeneration?: number;
+  private gradientState?: {supported: boolean; token?: string};
+  private shapeGradientEditable(): boolean {
+    const context=this.services?.getContext(),ih=this.services?.getInputHandler(),ref=ih?.getSelectedPictureRef();
+    return this.objectType==='shape' && !this.headerFooter && !this.cellPath
+      && this.shapeProps?.shapeGradientColorsSupported===true && this.gradientState?.supported===true
+      && this.gradientGeneration===this.wasm.documentGeneration && this.wasm.supportsShapeGradientColors?.()===true
+      && Boolean(context?.hasDocument&&context.isEditable&&context.editMode==='normal'&&!context.isFormMode
+        &&context.inPictureObjectSelection&&!context.inTable&&!context.inNestedTable&&!context.inCellSelectionMode&&!context.inTableObjectSelection)
+      && Boolean(ih&&!ih.isMultiPictureSelection()&&ref?.type==='shape'&&ref.sec===this.sec&&ref.ppi===this.para&&ref.ci===this.ci
+        &&!ref.cellPath&&ref.cellIdx===undefined&&!ref.headerFooter&&!ref.noteRef);
+  }
+  private configureShapeGradientControls(): void {
+    const enabled=this.shapeGradientEditable()&&this.fillGradientRadio?.checked===true;
+    for(const input of [this.gradStartColor,this.gradEndColor,this.gradTiltInput]) if(input) input.disabled=!enabled;
+    for(const button of this.gradDirBtns) button.disabled=!enabled;
+    this.gradDirBtns.forEach((b,i)=>b.classList.toggle('active',Number(this.gradTiltInput?.value)===[135,90,45,315,270,225][i]));
+    // These template/advanced controls have no supported editing contract here.
+    for(const input of [this.gradTypeSelect,this.gradCenterXInput,this.gradCenterYInput,this.gradBlurInput,this.gradReverseCenterInput]) if(input) input.disabled=true;
+    if(this.fillGradientRadio) this.fillGradientRadio.disabled=!this.shapeGradientEditable()&&this.shapeProps?.fillType!=='gradient';
+  }
+
   private borderTransparencyGeneration?: number;
   private borderTransparencyEditable(): boolean {
     const context = this.services?.getContext();
@@ -300,6 +322,8 @@ export class PicturePropsDialog {
     this.ci = ci;
     this.objectType = type;
     this.borderTransparencyGeneration = this.wasm.documentGeneration;
+    this.gradientGeneration = this.wasm.documentGeneration;
+    this.gradientState = undefined;
     this.headerFooter = headerFooter;
     // [Task #1138] cellPath 가 있으면 표 셀 내부 객체 — by_path API 사용.
     this.cellPath = cellPath;
@@ -333,6 +357,9 @@ export class PicturePropsDialog {
     }
     this.originalWidth = this.props.width;
     this.originalHeight = this.props.height;
+    if (type === 'shape' && !cellPath && !headerFooter && this.wasm.supportsShapeGradientColors?.()) {
+      this.gradientState = this.wasm.getShapeGradientState(sec, para, ci);
+    }
     this.rebuildTabs();
     this.populateFromProps();
     this.switchTab(0);
@@ -1120,7 +1147,7 @@ export class PicturePropsDialog {
     const gRow2 = this.row();
     gRow2.appendChild(this.label('유형(T):'));
     this.gradTypeSelect = this.selectEl([
-      ['linear', '소라'], ['horizontal', '수평'], ['rdiag', '오른쪽 대각선'],
+      ['linear', '선형 (2색)'], ['horizontal', '수평'], ['rdiag', '오른쪽 대각선'],
       ['ldiag', '왼쪽 대각선'], ['center', '가운데에서'], ['classic', '클래식'],
       ['narcissus', '나르시스'],
     ]);
@@ -1135,6 +1162,8 @@ export class PicturePropsDialog {
       btn.className = 'pp-wrap-btn pp-grad-dir-btn';
       btn.textContent = icon;
       btn.addEventListener('click', () => {
+        if (!this.shapeGradientEditable()) return;
+        this.gradTiltInput.value = String([135,90,45,315,270,225][i]);
         this.gradDirBtns.forEach((b, j) => b.classList.toggle('active', j === i));
       });
       dirGrid.appendChild(btn);
@@ -1157,7 +1186,8 @@ export class PicturePropsDialog {
     const gRow4 = this.row();
     gRow4.appendChild(this.label('기울임(Y):'));
     this.gradTiltInput = this.numberInput();
-    this.gradTiltInput.value = '0';
+    this.gradTiltInput.value = '90';
+    this.gradTiltInput.addEventListener('input',()=>this.configureShapeGradientControls());
     gRow4.appendChild(this.gradTiltInput);
     gRow4.appendChild(this.label('번짐 정도(Z):'));
     this.gradBlurInput = this.numberInput(0, 100);
@@ -1259,6 +1289,7 @@ export class PicturePropsDialog {
       this.gradientArea.style.opacity = isGrad ? '1' : '0.4';
       this.setAreaDisabled(this.solidArea, !isSolid);
       this.setAreaDisabled(this.gradientArea, !isGrad);
+      this.configureShapeGradientControls();
       // 투명도: 채우기 없음이면 비활성, 색/그러데이션이면 활성
       this.fillTransInput.disabled = !(isSolid || isGrad);
     };
@@ -2060,6 +2091,8 @@ export class PicturePropsDialog {
           ? { face: this.solidFaceColor.value, pattern: this.solidPatColor?.value ?? '' }
           : undefined,
         patternType: this.solidPatternSelect?.value,
+        gradientColors: {present: Boolean(this.gradStartColor && this.gradEndColor), editable: this.shapeGradientEditable(),
+          start: this.gradStartColor?.value ?? '#ffffff', end: this.gradEndColor?.value ?? '#000000'},
         gradientType: this.gradTypeSelect?.value,
         gradientAngle: this.gradTiltInput?.value,
         gradientCenterX: this.gradCenterXInput?.value,
@@ -2117,6 +2150,7 @@ export class PicturePropsDialog {
   private applyPropertyPatchToWasm(
     target: PicturePropsApplyTarget,
     patch: PicturePropsPatch,
+    verifyGeneral = false,
   ): void {
     switch (target.kind) {
       case 'cell-shape':
@@ -2125,6 +2159,21 @@ export class PicturePropsDialog {
         );
         return;
       case 'body-shape': {
+        if ('shapeGradient' in patch) {
+          const state=this.wasm.getShapeGradientState(target.sec,target.para,target.ci);
+          if (!this.shapeGradientEditable()||!state.supported||!state.token||state.token!==this.gradientState?.token) throw new Error('도형의 상태가 변경되었습니다. 속성 대화상자를 다시 여세요.');
+          const other={...patch};delete other.shapeGradient;
+          if(Object.keys(other).length) this.applyPropertyPatchToWasm(target,other,true);
+          const updated=this.wasm.getShapeGradientState(target.sec,target.para,target.ci);
+          if(!updated.supported||!updated.token) throw new Error('현재 도형의 그러데이션 색은 편집할 수 없습니다.');
+          const change=patch.shapeGradient as {startColor?: number; endColor?: number; angle?: number; activate?: boolean};
+          const result=this.wasm.setShapeGradientColors(target.sec,target.para,target.ci,{...change,expectedToken:updated.token});
+          const actual=this.wasm.getShapeProperties(target.sec,target.para,target.ci);
+          if(!result.ok||actual.fillType!=='gradient'||(change.startColor!==undefined&&actual.gradientColors?.[0]!==change.startColor)
+            ||(change.endColor!==undefined&&actual.gradientColors?.[1]!==change.endColor)||(change.angle!==undefined&&actual.gradientAngle!==change.angle)) throw new Error('도형 그러데이션 색을 적용하지 못했습니다.');
+          return;
+        }
+
         if ('arcType' in patch) {
           const live=this.wasm.getShapeProperties(target.sec,target.para,target.ci);
           if (!this.arcOutlineEditable() || live?.arcOutlineTypeSupported !== true) {
@@ -2138,6 +2187,7 @@ export class PicturePropsDialog {
           }
         }
         const result = this.wasm.setShapeProperties(target.sec, target.para, target.ci, patch);
+        if(verifyGeneral&&!result?.ok) throw new Error('도형의 속성을 적용하지 못했습니다.');
         if ('arcType' in patch) {
           const actual=this.wasm.getShapeProperties(target.sec,target.para,target.ci)?.arcType;
           if (!result?.ok || actual !== patch.arcType) throw new Error('호 경계선을 적용하지 못했습니다.');
@@ -2389,9 +2439,15 @@ export class PicturePropsDialog {
         }
 
         // 채우기 — 그러데이션
-        if (this.gradTypeSelect && sp.gradientType !== undefined) {
-          // gradientType 정수 → select 인덱스 매핑은 추후 세분화
+        if (this.gradStartColor) this.gradStartColor.value=colorRefToHex(sp.gradientColors?.[0]??0xffffff);
+        if (this.gradEndColor) this.gradEndColor.value=colorRefToHex(sp.gradientColors?.at(-1)??0);
+        if (this.gradTypeSelect) {
+          const type=sp.gradientType??1;
+          if(type===1) this.gradTypeSelect.value='linear';
+          else {const option=document.createElement('option');option.value='retained';option.textContent=({2:'원형',3:'원뿔형',4:'사각형'} as Record<number,string>)[type]??`원본 유형 ${type}`;this.gradTypeSelect.appendChild(option);this.gradTypeSelect.value='retained';}
         }
+        if (this.gradTiltInput) this.gradTiltInput.value=String(sp.gradientAngle??90);
+        this.gradDirBtns.forEach((b,i)=>b.classList.toggle('active',sp.gradientAngle===[135,90,45,315,270,225][i]));
         if (this.gradCenterXInput && sp.gradientCenterX !== undefined) this.gradCenterXInput.value = String(sp.gradientCenterX);
         if (this.gradCenterYInput && sp.gradientCenterY !== undefined) this.gradCenterYInput.value = String(sp.gradientCenterY);
         if (this.gradBlurInput && sp.gradientBlur !== undefined) this.gradBlurInput.value = String(sp.gradientBlur);
@@ -2434,6 +2490,7 @@ export class PicturePropsDialog {
           this.gradientArea.style.opacity = isGrad ? '1' : '0.4';
           this.setAreaDisabled(this.solidArea, !isSolid);
           this.setAreaDisabled(this.gradientArea, !isGrad);
+          this.configureShapeGradientControls();
         }
       }
     } else {

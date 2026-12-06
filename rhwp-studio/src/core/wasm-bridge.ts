@@ -2298,6 +2298,20 @@ export class WasmBridge {
     );
   }
 
+  supportsShapeGradientColors(): boolean {
+    return typeof (this.doc as any)?.getShapeGradientState === 'function'
+      && typeof (this.doc as any)?.setShapeGradientColors === 'function';
+  }
+  getShapeGradientState(sec: number, para: number, ci: number): {supported: boolean; token?: string} {
+    if (!this.supportsShapeGradientColors()) return {supported: false};
+    return JSON.parse((this.doc as any).getShapeGradientState(sec, para, ci));
+  }
+  setShapeGradientColors(sec: number, para: number, ci: number, patch: object): {ok: boolean; changed: boolean} {
+    this.assertDocumentWritable();
+    if (!this.supportsShapeGradientColors()) throw new Error('이 엔진에서는 도형 그러데이션 색을 편집할 수 없습니다.');
+    return JSON.parse((this.doc as any).setShapeGradientColors(sec, para, ci, JSON.stringify(patch)));
+  }
+
   supportsPictureBorderTransparency(): boolean {
     return typeof (this.doc as any)?.setPictureBorderTransparency === 'function';
   }

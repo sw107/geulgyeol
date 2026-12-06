@@ -12,6 +12,7 @@ mod equation_cell;
 mod note;
 mod picture;
 mod shape;
+mod shape_gradient;
 mod table;
 
 /// 도형 최소 크기 (HWPUNIT).
