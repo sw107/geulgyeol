@@ -29,3 +29,10 @@
 - 이번 실행은 변경한 테스트 파일만 `node --test desktop/tests/plain-text-paste-menu.test.cjs`로 실행해 **3 passed / 0 failed**였다. 기존 5개 테스트·TypeScript·UI 빌드·Rust·Electron GUI는 이번 후속 작업에서 재실행하지 않았다. 제품 코드나 편집 상태 제한 조건도 변경하지 않았다.
 - 연결 테스트에서는 일반 본문 커서와 텍스트 선택이 활성화됐고, 문서 없음·양식·조합 중·셀·그림 선택·필드 상태에서는 차단됐다. 메뉴가 앞서 활성화됐더라도 실행 직전 상태를 다시 검사했다. 클립보드 reader의 유무는 canExecute 조건이 아니므로 호스트 reader 누락만으로 메뉴 비활성을 설명할 수 없다.
 - 이 테스트의 native clipboard reader·실제 삽입 endpoint·WASM 조회·최소 메뉴 DOM·일부 입력 메서드는 대역이다. 실제 Electron의 메뉴 비활성 관찰 원인은 여전히 **미확정**이다. 사용자 중단 상태의 GUI 호출은 재시도하거나 다른 경로로 조작하지 않았다. 실제 텍스트만 붙이기와 Undo/Redo도 계속 **미검증**이며 **병합 보류**를 유지한다.
+
+## 2026-12-06 병렬 재검증
+
+- PR head `d67ca87f4039defbdea57747ad9a5778cb5d9b12`에서 별도 worktree로 기존 집중 테스트와 메뉴 연결 테스트를 함께 실행했다: **8 passed / 0 failed**.
+- 기존 IPC 테스트 하나를 강화해 실제 trusted 검사 → 등록된 IPC listener → preload → same-origin parent reader → 명령/실행 가드 → 기존 본문 붙이기 snapshot callback까지 이어서 검사한다. 전송 채널이나 텍스트 전달이 끊기면 실패하며 Unicode/여러 줄 오프셋도 확인한다. 거절된 URL, 호스트 부재, parent 접근 실패는 포커스와 문서 작업을 바꾸지 않는다.
+- 변경 테스트 파일만 재실행해 **5 passed / 0 failed**. 독립 검토자도 같은 파일을 실행해 **5/5**를 확인했고 변경을 승인했다. 제품 코드나 편집 제한 조건은 바꾸지 않았다.
+- native IPC 전송과 WASM primitive는 대역이다. 앱 시작 시 설치, 실제 클립보드 붙이기 및 Undo/Redo의 GUI 검증을 대신하지 않는다. 메뉴 비활성 관찰 원인은 계속 **미확정**, 실제 앱 확인 전 **병합 보류**를 유지한다. 사용자 중단 GUI를 재시도하거나 대체 경로로 조작하지 않았다.

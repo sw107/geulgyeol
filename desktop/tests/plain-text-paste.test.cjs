@@ -67,7 +67,7 @@ test('menu command and live input guard reject unsupported contexts before readi
   assert(read('rhwp-studio/index.html').includes('data-cmd="edit:paste-plain-text"'));
   assert(read('rhwp-studio/src/command/commands/edit.ts').includes('  plainTextPasteCommand,'));
 });
-test('native IPC returns only text to the trusted main frame and preload uses a synchronous text-only channel',()=>{
+test('trusted native IPC, preload and parent reader deliver only text to the guarded body command',()=>{
   const {installPlainTextClipboard}=require('../plain-text-clipboard.cjs');
   const origin='http://127.0.0.1:33333',frame={url:origin+'/'},contents={mainFrame:frame};
   const win={webContents:contents,isDestroyed:()=>false};
@@ -79,13 +79,44 @@ test('native IPC returns only text to the trusted main frame and preload uses a 
   }
   assert.equal(reads,0);const event={sender:contents,senderFrame:frame};handler(event);assert.equal(event.returnValue,'가🙂\n둘째');assert.equal(reads,1);
   frame.url='https://example.com/';handler(event);assert.equal(event.returnValue,null);assert.equal(reads,1);
-  let api,channel;
-  vm.runInNewContext(read('desktop/preload.cjs'),{require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld:(name,value)=>{assert.equal(name,'baram');api=value;}},ipcRenderer:{sendSync:name=>{channel=name;return 'TEXT';}}};}});
-  assert.equal(api.clipboardText(),'TEXT');assert.equal(channel,'baram:clipboard-text');
+  let api;
+  const channels=[];
+  // Only the Electron transport is doubled: use the installed production IPC
+  // listener so a disconnected channel or preload bridge fails this contract.
+  vm.runInNewContext(read('desktop/preload.cjs'),{require:name=>{assert.equal(name,'electron');return {contextBridge:{exposeInMainWorld:(name,value)=>{assert.equal(name,'baram');api=value;}},ipcRenderer:{sendSync:name=>{
+    channels.push(name);assert.equal(name,'baram:clipboard-text');
+    const request={sender:contents,senderFrame:frame};handler(request);return request.returnValue;
+  }}};}});
   const readerSource=read('rhwp-studio/src/command/native-clipboard.ts');
   const reader=load(readerSource,{window:{parent:{baram:api}}});
-  assert.equal(reader.readNativeClipboardText(),'TEXT');
-  assert.equal(load(readerSource,{window:{parent:{}}}).readNativeClipboardText(),null);
+  const notices=[];
+  const {plainTextPasteCommand:cmd}=load(read('rhwp-studio/src/command/commands/plain-text-paste.ts'),{showToast:notice=>notices.push(notice)});
+  const run=(input,readClipboardText=reader.readNativeClipboardText)=>cmd.execute({getInputHandler:()=>input,readClipboardText});
+  frame.url=origin+'/';
+  const f=fixture();mutations.length=0;
+  run(f.input);
+  assert.equal(reads,2);assert.deepEqual(channels,['baram:clipboard-text']);
+  assert.deepEqual(f.calls,['focus']);assert.equal(f.operations.length,1);
+  const op=f.operations[0];assert.equal(op.kind,'snapshot');assert.equal(op.operationType,'pastePlainText');
+  const result=op.operation({splitParagraph:(sec,para,offset)=>{
+    mutations.push(['split',sec,para,offset]);return JSON.stringify({ok:true,paraIdx:para+1});
+  }});
+  assert.deepEqual(mutations.map(call=>call[0]),['insert','split','insert']);
+  assert.equal(mutations[0][2],'가🙂');assert.equal(mutations[1][3],4);assert.equal(mutations[2][2],'둘째');
+  assert.equal(result.paragraphIndex,2);assert.equal(result.charOffset,2);
+  assert.equal(notices.length,0);
+
+  // Rejected native access, a missing host, and the browser's same-origin
+  // access failure must all stop before focus or document mutation.
+  frame.url='https://example.com/';
+  const missing=load(readerSource,{window:{parent:{}}});
+  const inaccessible=load(readerSource,{window:{get parent(){throw Error('cross-origin parent');}}});
+  for(const readClipboardText of [reader.readNativeClipboardText,missing.readNativeClipboardText,inaccessible.readNativeClipboardText]){
+    const blocked=fixture({selection:true});run(blocked.input,readClipboardText);
+    assert.deepEqual(blocked.calls,[]);assert.deepEqual(blocked.operations,[]);
+  }
+  assert.equal(reads,2);assert.equal(notices.length,3);
+  assert.deepEqual(channels,['baram:clipboard-text','baram:clipboard-text']);
   assert(read('rhwp-studio/src/main.ts').includes('readClipboardText: readNativeClipboardText'));
 });
 test('Ctrl/Cmd+Shift+V including Korean physical KeyV routes before submode state changes and prevents rich browser fallback',()=>{
