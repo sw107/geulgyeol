@@ -56,8 +56,10 @@ function fixture(direction='Left',alignment='Top'){
   applyCharFormatInHeaderFooterSelection:()=>events.push('header'),getFootnoteCharFormatSelection:()=>null,stagePendingFootnoteCharShape:()=>events.push('note'),
  });
  const select=(a=start,b=end,phase=null)=>{assert(cursor.selectPictureCaptionRange(a,b,phase));};
- const data=()=>{d.exportHwp();const ps=JSON.parse(d.getPictureCaptionEditInfo(0,r.paraIdx,r.controlIdx)).paragraphs;return {
-  hwp:Buffer.from(d.exportHwp()),hwpx:Buffer.from(d.exportHwpx()),body:d.getTextFileText(),picture:JSON.parse(d.getPictureProperties(0,r.paraIdx,r.controlIdx)),image:Buffer.from(d.getControlImageData(0,r.paraIdx,'[]',r.controlIdx)),
+ const data=()=>{d.exportHwp();const ps=JSON.parse(d.getPictureCaptionEditInfo(0,r.paraIdx,r.controlIdx)).paragraphs;
+  // Compare document properties apart from the ephemeral source-state guard.
+  const {pictureBorderTransparencyToken:_stateToken,...picture}=JSON.parse(d.getPictureProperties(0,r.paraIdx,r.controlIdx));return {
+  hwp:Buffer.from(d.exportHwp()),hwpx:Buffer.from(d.exportHwpx()),body:d.getTextFileText(),picture,image:Buffer.from(d.getControlImageData(0,r.paraIdx,'[]',r.controlIdx)),
   caption:ps.map((p,i)=>({...p,chars:[...p.text].map((_,j)=>JSON.parse(d.getCellCharPropertiesAt(0,r.paraIdx,r.controlIdx,0,i,j)))}))};};
  return {d,w,h,history,cursor,r,start,end,select,data,snapshots,events,flags,pending:()=>structuredClone(pending),dirty:()=>dirty,
   undo(){const p=history.undo(w);cursor.moveTo(p);h.restoreSelectionAfterUndo(history.peekRedoTop());},
