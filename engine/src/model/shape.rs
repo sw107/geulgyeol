@@ -391,6 +391,23 @@ pub enum ShapeObject {
 }
 
 impl ShapeObject {
+    /// Shadow transparency authoring shares the existing plain body rectangle
+    /// geometry contract; only the known translated type1 is editable.
+    pub(crate) fn supports_shadow_transparency(&self) -> bool {
+        let Self::Rectangle(rect) = self else { return false; };
+        let plain_fill = match rect.drawing.fill.effective_type() {
+            super::style::FillType::None => true,
+            super::style::FillType::Solid => rect.drawing.fill.solid.is_some_and(|solid| solid.pattern_type == -1),
+            _ => false,
+        };
+        self.supports_body_rectangle_width()
+            && plain_fill
+            && self.common().width > 0 && self.common().width <= i32::MAX as u32
+            && self.drawing().is_some_and(|drawing| drawing.shadow_type == 1)
+            && rect.x_coords == [0,rect.common.width as i32,rect.common.width as i32,0]
+            && rect.y_coords == [0,0,rect.common.height as i32,rect.common.height as i32]
+    }
+
     /// Narrow geometry contract for body rectangle width editing/painting.
     /// Flowing, transformed, captioned and textbox shapes retain their existing paths.
     pub(crate) fn supports_body_rectangle_width(&self) -> bool {

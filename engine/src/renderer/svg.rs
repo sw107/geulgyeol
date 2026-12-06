@@ -534,6 +534,24 @@ impl SvgRenderer {
             }
             RenderNodeType::Rectangle(rect) => {
                 self.open_shape_transform(&rect.transform, &node.bbox);
+                if rect.render_translated_shadow {
+                    if let Some(shadow) = rect.style.shadow.as_ref().filter(|s| s.shadow_type == 1) {
+                        // Match the existing CanvasKit translated silhouette: a
+                        // fill, then an independent stroke, with byte transparency.
+                        let mut style = ShapeStyle {
+                            fill_color: Some(shadow.color), opacity: 1.0 - f64::from(shadow.alpha) / 255.0,
+                            ..Default::default()
+                        };
+                        self.draw_rect_with_gradient(node.bbox.x+shadow.offset_x,node.bbox.y+shadow.offset_y,
+                            node.bbox.width,node.bbox.height,rect.corner_radius,&style,None,None,None);
+                        if rect.style.stroke_color.is_some() && rect.style.stroke_width > 0.0 {
+                            style.fill_color=None;style.stroke_color=Some(shadow.color);
+                            style.stroke_width=rect.style.stroke_width;style.stroke_dash=rect.style.stroke_dash;
+                            self.draw_rect_with_gradient(node.bbox.x+shadow.offset_x,node.bbox.y+shadow.offset_y,
+                                node.bbox.width,node.bbox.height,rect.corner_radius,&style,None,None,None);
+                        }
+                    }
+                }
                 self.draw_rect_with_gradient(
                     node.bbox.x,
                     node.bbox.y,

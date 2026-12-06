@@ -145,6 +145,8 @@ export interface PicturePropsApplyForm {
     color: string;
     offsetX: string;
     offsetY: string;
+    transparency?: string;
+    transparencyEditable?: boolean;
   };
   image: {
     scale?: { x: string; y: string };
@@ -291,8 +293,12 @@ function appendBorder(
   patch: PicturePropsPatch,
   props: Pick<PictureProperties, 'borderColor' | 'borderWidth'> | ShapeProperties,
   form: PicturePropsApplyForm['line'],
+  preserveDisplayedColor = false,
 ): void {
-  if (form.color !== undefined) addChanged(patch, 'borderColor', hexToColorRef(form.color), props.borderColor ?? 0);
+  if (form.color !== undefined && (!preserveDisplayedColor
+    || hexToColorRef(form.color) !== ((props.borderColor ?? 0) & 0x00ffffff))) {
+    addChanged(patch, 'borderColor', hexToColorRef(form.color), props.borderColor ?? 0);
+  }
   addChangedMm(patch, 'borderWidth', form.width, props.borderWidth ?? 0);
 }
 
@@ -301,8 +307,9 @@ function appendShapeLine(
   props: ShapeProperties,
   form: PicturePropsApplyForm['line'],
   includeArrows: boolean,
+  preserveDisplayedColor = false,
 ): void {
-  appendBorder(patch, props, form);
+  appendBorder(patch, props, form, preserveDisplayedColor);
   if (form.type !== undefined) addChanged(patch, 'lineType', integerOr(form.type, 0), props.lineType ?? 1);
   if (form.end !== undefined) addChanged(patch, 'lineEndShape', integerOr(form.end, 0), props.lineEndShape ?? 0);
   if (!includeArrows) return;
@@ -380,30 +387,55 @@ function appendShapeFill(
   patch: PicturePropsPatch,
   props: ShapeProperties,
   form: PicturePropsApplyForm['shapeFill'],
+  preserveUnchangedDisplay = false,
 ): void {
   const fillType = shapeFillType(form);
   addChanged(patch, 'fillType', fillType, props.fillType ?? 'none');
   if (fillType === 'solid') appendSolidFill(patch, form, props);
   if (fillType === 'gradient') appendGradientFill(patch, form);
   if (form.transparency !== undefined && (fillType === 'solid' || fillType === 'gradient')) {
-    addAlways(patch, 'fillAlpha', Math.round(integerOr(form.transparency, 0) * 255 / 100));
+    // A shadow-only operation must not normalize an unopened fill control.
+    if (!preserveUnchangedDisplay || Number(form.transparency) !== Math.round((props.fillAlpha ?? 0) * 100 / 255)) {
+      addAlways(patch, 'fillAlpha', Math.round(integerOr(form.transparency, 0) * 255 / 100));
+    }
   }
 }
 
 function appendShapeShadow(
   patch: PicturePropsPatch,
+  props: ShapeProperties,
   form: PicturePropsApplyForm['shapeShadow'],
 ): void {
   if (!form.present) return;
   const shadowType = form.activeIndex > 0 ? form.activeIndex : 0;
-  addAlways(patch, 'shadowType', shadowType);
+  addChanged(patch, 'shadowType', shadowType, props.shadowType);
   if (shadowType > 0) {
-    addAlways(patch, 'shadowColor', hexToColorRef(form.color));
-    addAlways(patch, 'shadowOffsetX', mmToHwp(form.offsetX));
-    addAlways(patch, 'shadowOffsetY', mmToHwp(form.offsetY));
+    // Match the dialog's display precision before converting back to HU or
+    // dropping preserved COLORREF flags on an unrelated transparency edit.
+    if (props.shadowColor === undefined || (props.shadowColor & 0x00ffffff) !== hexToColorRef(form.color)) {
+      addAlways(patch, 'shadowColor', hexToColorRef(form.color));
+    }
+    for (const [key, raw] of [['shadowOffsetX', form.offsetX], ['shadowOffsetY', form.offsetY]] as const) {
+      const current = props[key];
+      if (current === undefined || Number(raw) !== Number((current * 25.4 / 7200).toFixed(1))) {
+        addChanged(patch, key, mmToHwp(raw), current);
+      }
+    }
   } else {
-    addAlways(patch, 'shadowOffsetX', 0);
-    addAlways(patch, 'shadowOffsetY', 0);
+    if (props.shadowType !== 0) {
+      addAlways(patch, 'shadowOffsetX', 0);
+      addAlways(patch, 'shadowOffsetY', 0);
+    }
+  }
+  if (form.transparencyEditable && props.shadowTransparencySupported === true
+    && shadowType === 1 && props.shadowType === 1 && form.transparency !== undefined) {
+    const raw = form.transparency.trim(), percent = Number(raw);
+    if (!raw || !Number.isInteger(percent) || percent < 0 || percent > 100) {
+      throw new Error('그림자 투명도를 0~100의 정수로 입력해 주세요.');
+    }
+    if (percent !== Math.round((props.shadowAlpha ?? 0) * 100 / 255)) {
+      addChanged(patch, 'shadowAlpha', Math.round(percent * 255 / 100), props.shadowAlpha);
+    }
   }
 }
 
@@ -425,10 +457,12 @@ function appendNonOleShapePatch(
 ): void {
   appendShapeTextBox(patch, shapeProps, form.shapeTextBox);
   appendTransform(patch, shapeProps, form.transform);
-  appendShapeLine(patch, shapeProps, form.line, true);
+  appendShapeLine(patch, shapeProps, form.line, true,
+    shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
   appendShapeCorner(patch, shapeProps, form.shapeCorner);
-  appendShapeFill(patch, shapeProps, form.shapeFill);
-  appendShapeShadow(patch, form.shapeShadow);
+  appendShapeFill(patch, shapeProps, form.shapeFill,
+    shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
+  appendShapeShadow(patch, shapeProps, form.shapeShadow);
 }
 
 function appendImageScale(

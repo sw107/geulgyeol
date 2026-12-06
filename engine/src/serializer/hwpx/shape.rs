@@ -1090,7 +1090,7 @@ pub(crate) fn write_shadow<W: Write>(
         return Ok(());
     }
     let ty = match d.shadow_type {
-        1 => "LEFT_TOP",
+        1 => "PARELLEL_LEFTTOP",
         2 => "RIGHT_TOP",
         3 => "LEFT_BOTTOM",
         4 => "RIGHT_BOTTOM",
@@ -1100,7 +1100,11 @@ pub(crate) fn write_shadow<W: Write>(
     let color = color_to_hex(d.shadow_color);
     let ox = d.shadow_offset_x.to_string();
     let oy = d.shadow_offset_y.to_string();
-    let alpha = d.shadow_alpha.to_string();
+    // Type1 future output follows the existing normalized-reader contract.
+    // Other legacy shadow kinds keep their existing byte-valued output.
+    let alpha = if d.shadow_type == 1 {
+        (f64::from(d.shadow_alpha) / 255.0).to_string()
+    } else { d.shadow_alpha.to_string() };
     empty_tag(
         w,
         "hp:shadow",

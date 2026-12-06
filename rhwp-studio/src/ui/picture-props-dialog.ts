@@ -17,6 +17,7 @@ import type { CommandServices } from '@/command/types';
 import { userSettings } from '@/core/user-settings';
 import { enableDialogDrag } from './dialog-drag';
 import { colorRefToHex } from './color-ref.ts';
+import { showToast } from './toast';
 import {
   buildPicturePropsPatch,
   resolvePicturePropsApplyTarget,
@@ -84,6 +85,19 @@ export class PicturePropsDialog {
   private innerControlIdx = 0;
   private props: PictureProperties | null = null;
   private shapeProps: ShapeProperties | null = null;
+  private shadowTransparencyEditable(): boolean {
+    const context = this.services?.getContext();
+    const ih = this.services?.getInputHandler();
+    const ref = ih?.getSelectedPictureRef();
+    return this.objectType === 'shape' && !this.headerFooter && !this.cellPath
+      && this.shapeProps?.shadowTransparencySupported === true
+      && Boolean(context?.hasDocument && context.isEditable && context.editMode === 'normal'
+        && !context.isFormMode && context.inPictureObjectSelection && !context.inTable
+        && !context.inNestedTable && !context.inCellSelectionMode && !context.inTableObjectSelection)
+      && Boolean(ih && !ih.isMultiPictureSelection() && ref?.type === 'shape'
+        && ref.sec === this.sec && ref.ppi === this.para && ref.ci === this.ci
+        && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
+  }
 
   // ── 기본 탭 컨트롤 ──
   // 크기
@@ -1387,6 +1401,7 @@ export class PicturePropsDialog {
         this.shadowHInput.disabled = !enabled;
         this.shadowVInput.disabled = !enabled;
         this.shadowDirBtns.forEach(b => b.disabled = !enabled);
+        if (this.shadowTransInput) this.shadowTransInput.disabled = i !== 1 || !this.shadowTransparencyEditable();
         // 타입 선택 시 기본 오프셋 자동 설정
         if (enabled) {
           // 방향별 기본 오프셋 (mm)
@@ -2026,6 +2041,8 @@ export class PicturePropsDialog {
         color: this.shadowColorInput?.value ?? '',
         offsetX: this.shadowHInput?.value ?? '',
         offsetY: this.shadowVInput?.value ?? '',
+        transparency: this.shadowTransInput?.value,
+        transparencyEditable: this.shadowTransparencyEditable(),
       },
       image: {
         scale: this.picScaleXInput
@@ -2066,9 +2083,20 @@ export class PicturePropsDialog {
           target.sec, target.para, target.cellPath, target.innerControlIdx, patch,
         );
         return;
-      case 'body-shape':
-        this.wasm.setShapeProperties(target.sec, target.para, target.ci, patch);
+      case 'body-shape': {
+        if ('shadowAlpha' in patch) {
+          const live = this.wasm.getShapeProperties(target.sec,target.para,target.ci);
+          if (!this.shadowTransparencyEditable() || live?.shadowTransparencySupported !== true) {
+            throw new Error('현재 도형의 그림자 투명도는 편집할 수 없습니다.');
+          }
+        }
+        const result = this.wasm.setShapeProperties(target.sec, target.para, target.ci, patch);
+        if ('shadowAlpha' in patch) {
+          const actual = this.wasm.getShapeProperties(target.sec,target.para,target.ci)?.shadowAlpha;
+          if (!result?.ok || actual !== patch.shadowAlpha) throw new Error('그림자 투명도를 적용하지 못했습니다.');
+        }
         return;
+      }
       case 'header-footer-picture':
         // 캡션 신규 생성은 native API에서 미지원이며 기존 속성 변경만 허용한다.
         this.wasm.setHeaderFooterPictureProperties(
@@ -2120,13 +2148,13 @@ export class PicturePropsDialog {
       this.showDescriptionPrompt();
       return;
     }
-    const patch = buildPicturePropsPatch(
-      this.objectType,
-      this.props,
-      this.shapeProps,
-      this.captureApplyForm(),
-    );
-    if (Object.keys(patch).length > 0) this.applyPropertyPatch(patch);
+    try {
+      const patch = buildPicturePropsPatch(this.objectType,this.props,this.shapeProps,this.captureApplyForm());
+      if (Object.keys(patch).length > 0) this.applyPropertyPatch(patch);
+    } catch (error) {
+      showToast({message: String(error), durationMs: 7000});
+      return;
+    }
     this.hide();
   }
 
@@ -2303,6 +2331,8 @@ export class PicturePropsDialog {
           this.shadowHInput.disabled = !enabled;
           this.shadowVInput.disabled = !enabled;
           this.shadowDirBtns.forEach(b => b.disabled = !enabled);
+          this.shadowTransInput.value = String(Math.round((sp.shadowAlpha ?? 0) * 100 / 255));
+          this.shadowTransInput.disabled = st !== 1 || !this.shadowTransparencyEditable();
           if ((sp as any).shadowColor !== undefined) {
             this.shadowColorInput.value = colorRefToHex((sp as any).shadowColor);
           }

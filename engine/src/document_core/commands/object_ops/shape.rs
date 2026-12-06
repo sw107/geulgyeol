@@ -9,6 +9,26 @@ use crate::model::event::DocumentEvent;
 use crate::model::paragraph::Paragraph;
 use crate::model::shape::{Caption, CaptionDirection, CaptionVertAlign, ShapeObject};
 
+/// Decode the new field before legacy flat property helpers can mutate anything.
+pub(crate) fn requested_shadow_alpha(source: &str) -> Result<Option<u8>, HwpError> {
+    let fail = || HwpError::RenderError("그림자 투명도 값이 잘못됐습니다.".into());
+    let value: serde_json::Value = match serde_json::from_str(source) {
+        Ok(value) => value,
+        Err(_) if source.contains("\"shadowAlpha\"") => return Err(fail()),
+        Err(_) => return Ok(None),
+    };
+    fn contains(value: &serde_json::Value) -> bool {
+        match value {
+            serde_json::Value::Object(v) => v.contains_key("shadowAlpha") || v.values().any(contains),
+            serde_json::Value::Array(v) => v.iter().any(contains),
+            _ => false,
+        }
+    }
+    if !contains(&value) { return Ok(None); }
+    value.as_object().and_then(|v|v.get("shadowAlpha")).and_then(|v|v.as_u64())
+        .filter(|v|*v<=255).map(|v|Some(v as u8)).ok_or_else(fail)
+}
+
 fn write_group_child_rendering(sa: &mut crate::model::shape::ShapeComponentAttr) {
 // Hancom uses rotMatrix to turn the image pixels. Encoding a
 // rotation inside scaMatrix alone preserves corners in our parser,
@@ -572,9 +592,11 @@ impl DocumentCore {
             format!(",\"rotationAngle\":{},\"horzFlip\":{},\"vertFlip\":{}", sa.rotation_angle, sa.horz_flip, sa.vert_flip)
         } else { extra_json };
         let caption_json = Self::format_shape_caption_props_json(shape);
+        let shadow_capability = parent_para_idx < self.document.sections[section_idx].paragraphs.len()
+            && shape.supports_shadow_transparency();
         Ok(format!(
-            "{{{}{}{}{}{}{}}}",
-            common_json, tb_json, extra_json, round_json, connector_json, caption_json
+            "{{{}{}{}{}{}{},\"shadowTransparencySupported\":{}}}",
+            common_json, tb_json, extra_json, round_json, connector_json, caption_json, shadow_capability
         ))
     }
     /// 글상자(Shape) 속성 변경 (네이티브).
@@ -587,6 +609,28 @@ impl DocumentCore {
     ) -> Result<String, HwpError> {
         use crate::document_core::helpers::{json_bool, json_i32, json_str};
 
+        let shadow_alpha = requested_shadow_alpha(props_json)?;
+        if let Some(alpha) = shadow_alpha {
+            let shape = self.resolve_shape_control_ref(section_idx,parent_para_idx,control_idx)?;
+            let unchanged = shape.drawing().is_some_and(|drawing| drawing.shadow_alpha == alpha);
+            if !unchanged {
+                let body = parent_para_idx < self.document.sections[section_idx].paragraphs.len();
+                let mut preview = shape.clone();
+                Self::apply_shape_props_inner(&mut preview,props_json);
+                if !body || !shape.supports_shadow_transparency() || !preview.supports_shadow_transparency() {
+                    return Err(HwpError::RenderError("이 도형의 그림자 투명도는 편집할 수 없습니다.".into()));
+                }
+            } else {
+                let current: serde_json::Value = serde_json::from_str(
+                    &self.get_shape_properties_native(section_idx,parent_para_idx,control_idx)?).unwrap();
+                if serde_json::from_str::<serde_json::Value>(props_json).ok()
+                    .and_then(|v|v.as_object().map(|o|o.iter().all(|(key,value)|
+                        key == "shadowTransparencySupported" || current.get(key) == Some(value))))
+                    .unwrap_or(false) {
+                    return Ok("{\"ok\":true,\"changed\":false}".into());
+                }
+            }
+        }
         let shape = self.resolve_shape_control_mut(section_idx, parent_para_idx, control_idx)?;
         // Orientation-only edits keep the imported line/page projection. The
         // mixed picture frame solver currently attests only unrotated groups;
@@ -773,6 +817,7 @@ impl DocumentCore {
             if let Some(v) = crate::document_core::helpers::json_i32(props_json, "shadowOffsetY") {
                 d.shadow_offset_y = v;
             }
+            if let Some(alpha) = shadow_alpha { d.shadow_alpha = alpha; }
 
             // TextBox 속성 업데이트
             if let Some(ref mut tb) = d.text_box {
