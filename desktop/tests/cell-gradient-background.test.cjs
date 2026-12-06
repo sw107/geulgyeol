@@ -149,6 +149,7 @@ test('single-cell gradient Confirm uses one snapshot and elides unchanged genera
   f.editor.start.value = '#ff0000'; f.editor.end.value = '#0000ff'; f.editor.direction.value = '0';
   const routes = load('ui/dialog-apply.ts', ['applyThroughRouter', 'applyCommandThroughRouter']);
   const {CellBorderBgDialog} = load('ui/cell-border-bg-dialog.ts', ['CellBorderBgDialog'], {
+    './border-immediate-preview': load('ui/border-immediate-preview.ts', ['applyImmediateBorderStyle', 'syncBorderPreviewButtons']),
     './dialog': {ModalDialog: class {}}, './dialog-apply': routes,
     '@/engine/command': {SetCellBorderFillCommand: class {constructor(sec, pi, ci, target, patch) {this.patch = patch;}}},
     './cell-gradient-background': api(), './toast': {showToast() {}},
