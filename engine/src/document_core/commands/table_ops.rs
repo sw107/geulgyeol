@@ -3034,6 +3034,8 @@ impl DocumentCore {
                 .map(|v| v as i16)
         };
 
+        let border_only = self.prepare_table_border_only(section_idx, parent_para_idx, control_idx, fields)?;
+
         let caption_style = self
             .document
             .doc_info
@@ -3383,7 +3385,9 @@ impl DocumentCore {
             || json.contains("\"diagonalWidth\"")
             || json.contains("\"diagonalColor\"")
             || json.contains("\"centerLine\"");
-        if has_border_fill_change {
+        if let Some(edit) = border_only {
+            self.apply_prepared_table_borders(section_idx, parent_para_idx, control_idx, edit)?;
+        } else if has_border_fill_change {
             // Preserve unspecified attributes in partial table fill edits.
             let mut border_json = serde_json::from_str::<serde_json::Value>(json)
                 .unwrap_or(serde_json::Value::Null);
