@@ -926,6 +926,10 @@ export class TableCellPropsDialog extends ModalDialog {
     // 선 모양 바로 적용
     const immediateRow = this.row();
     this.borderApplyImmediateCheck = this.checkbox('선 모양 바로 적용(I)');
+    // The existing whole-table setter replaces every cell's brush with the
+    // table brush, even for border-only edits. Keep new automatic authoring off.
+    this.borderApplyImmediateCheck.disabled = true;
+    this.borderApplyImmediateCheck.title = '서로 다른 셀 서식을 보존하는 표 전체 바로 적용은 아직 지원하지 않습니다.';
     immediateRow.appendChild(this.borderApplyImmediateCheck.parentElement!);
     previewSection.appendChild(immediateRow);
 

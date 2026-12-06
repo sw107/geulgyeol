@@ -1,4 +1,5 @@
 import { ModalDialog } from './dialog';
+import { applyImmediateBorderStyle, syncBorderPreviewButtons } from './border-immediate-preview';
 import { applyCommandThroughRouter, applyThroughRouter } from './dialog-apply';
 import { CellGradientControls, cellGradientAllowed, runCellGradientTransaction } from './cell-gradient-background';
 import { showToast } from './toast';
@@ -109,6 +110,7 @@ export class CellBorderBgDialog extends ModalDialog {
     { type: 1, width: 0, color: '#000000' },
   ];
   private borderApplyImmediateCheck!: HTMLInputElement;
+  private borderDirectionButtons = new Map<number, HTMLButtonElement>();
   private borderScopeRadios!: HTMLInputElement[];
 
   // 배경 탭 필드
@@ -122,6 +124,9 @@ export class CellBorderBgDialog extends ModalDialog {
   private bgGradient?: CellGradientControls;
   private gradientGeneration = -1;
   private initialDiagonalForm?: string;
+  private initialBorderFillForm?: string;
+  private initialBorderPreview?: string;
+  private automaticBorderChanged = false;
 
   // 대각선 탭 필드
   private diagLineTypeSelect!: HTMLSelectElement;
@@ -167,6 +172,9 @@ export class CellBorderBgDialog extends ModalDialog {
     this.gradientGeneration = this.wasm.documentGeneration;
     this.populateFields();
     this.initialDiagonalForm = this.diagonalFormState();
+    this.initialBorderFillForm = this.borderFillFormState();
+    this.initialBorderPreview = JSON.stringify(this.borderEdits);
+    this.automaticBorderChanged = false;
   }
 
   protected createBody(): HTMLElement {
@@ -216,6 +224,7 @@ export class CellBorderBgDialog extends ModalDialog {
       this.panels[i].classList.toggle('active', i === idx);
     }
     this.bgGradient?.setAllowed(this.canAuthorGradient());
+    this.updateImmediateBorderAvailability();
   }
 
   // ─── 테두리 탭 ────────────────────────────────
@@ -274,6 +283,7 @@ export class CellBorderBgDialog extends ModalDialog {
           el.classList.remove('active'));
         item.classList.add('active');
         this.borderSelectedLineType = def.type;
+        this.applyImmediateBorderPreview();
       });
       this.borderLineTypeGrid.appendChild(item);
     });
@@ -291,6 +301,7 @@ export class CellBorderBgDialog extends ModalDialog {
       opt.value = String(i); opt.textContent = text;
       this.borderWidthSelect.appendChild(opt);
     });
+    this.borderWidthSelect.addEventListener('change', () => this.applyImmediateBorderPreview());
     widthRow.appendChild(this.borderWidthSelect);
     attrSection.appendChild(widthRow);
 
@@ -301,6 +312,8 @@ export class CellBorderBgDialog extends ModalDialog {
     this.borderColorInput.value = '#000000';
     this.borderColorInput.style.width = '40px';
     this.borderColorInput.style.height = '22px';
+    this.borderColorInput.addEventListener('input', () => this.applyImmediateBorderPreview());
+    this.borderColorInput.addEventListener('change', () => this.applyImmediateBorderPreview());
     colorRow.appendChild(this.borderColorInput);
     attrSection.appendChild(colorRow);
     frag.appendChild(attrSection);
@@ -338,6 +351,7 @@ export class CellBorderBgDialog extends ModalDialog {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = `tcp-dir-btn ${cls}`;
+      this.borderDirectionButtons.set(dirIdx, btn);
       btn.textContent = text;
       btn.addEventListener('click', () => { this.applyBorderDir(dirIdx); this.updateBorderPreview(); });
       return btn;
@@ -358,6 +372,7 @@ export class CellBorderBgDialog extends ModalDialog {
     // 선 모양 바로 적용
     const immediateRow = this.row();
     this.borderApplyImmediateCheck = this.checkbox('선 모양 바로 적용(I)');
+    this.updateImmediateBorderAvailability();
     immediateRow.appendChild(this.borderApplyImmediateCheck.parentElement!);
     previewSection.appendChild(immediateRow);
 
@@ -382,7 +397,40 @@ export class CellBorderBgDialog extends ModalDialog {
     }
   }
 
+  private canApplyImmediateBorderPreview(): boolean {
+    if (this.applyMode !== 'each' || this.selectionRange !== null || !this.services) return false;
+    const radios = this.activeTabId === 'background' ? this.bgScopeRadios
+      : this.activeTabId === 'diagonal' ? this.diagScopeRadios : this.borderScopeRadios;
+    if ((radios?.find(radio => radio.checked)?.value ?? 'selected') !== 'selected') return false;
+    const context = this.services.getContext();
+    const input = this.services.getInputHandler();
+    return !!input && context.isEditable && !context.isFormMode && !context.inNestedTable
+      && !context.hasMultiCellSelection && input.canEditRootTableBackground()
+      && input.isInBodyTableCell() && this.gradientGeneration === this.wasm.documentGeneration;
+  }
+
+  private updateImmediateBorderAvailability(): void {
+    if (!this.borderApplyImmediateCheck) return;
+    this.borderApplyImmediateCheck.disabled = !this.canApplyImmediateBorderPreview();
+    this.borderApplyImmediateCheck.title = !this.borderApplyImmediateCheck.disabled ? ''
+      : this.applyMode === 'asOne'
+        ? '하나의 셀처럼 적용한 테두리는 아직 표시를 지원하지 않아 이 옵션을 사용할 수 없습니다.'
+        : '서로 다른 셀 서식을 보존하기 위해 본문의 단일 셀에서 선택된 셀 범위만 지원합니다.';
+  }
+
+  private applyImmediateBorderPreview(): void {
+    const before = JSON.stringify(this.borderEdits);
+    this.borderEdits = applyImmediateBorderStyle(this.borderEdits, {
+      type: this.borderSelectedLineType,
+      width: parseInt(this.borderWidthSelect.value, 10),
+      color: this.borderColorInput.value,
+    }, this.borderApplyImmediateCheck.checked && this.canApplyImmediateBorderPreview());
+    if (JSON.stringify(this.borderEdits) !== before) this.automaticBorderChanged = true;
+    this.updateBorderPreview();
+  }
+
   private updateBorderPreview(): void {
+    syncBorderPreviewButtons(this.borderDirectionButtons, this.borderEdits);
     const svg = this.borderPreviewSvg;
     if (!svg) return;
     while (svg.firstChild) svg.removeChild(svg.firstChild);
@@ -932,7 +980,10 @@ export class CellBorderBgDialog extends ModalDialog {
       lbl.appendChild(document.createTextNode(text));
       radioGroup.appendChild(lbl);
       radios.push(inp);
-      inp.addEventListener('change', () => this.bgGradient?.setAllowed(this.canAuthorGradient()));
+      inp.addEventListener('change', () => {
+        this.bgGradient?.setAllowed(this.canAuthorGradient());
+        this.updateImmediateBorderAvailability();
+      });
     }
     section.appendChild(radioGroup);
 
@@ -956,7 +1007,18 @@ export class CellBorderBgDialog extends ModalDialog {
         this.borderEdits[i] = { type: b.type, width: b.width, color: b.color };
       }
     }
+    // Keep the palette in sync with the representative imported edge, as in
+    // the table properties dialog. A color-only immediate edit must not apply
+    // a stale default Solid type to an imported dashed border.
+    const representative = this.borderEdits.find(edge => edge.type !== 0) ?? this.borderEdits[0];
+    this.borderSelectedLineType = representative.type;
+    this.borderWidthSelect.value = String(representative.width);
+    this.borderColorInput.value = representative.color;
+    this.borderLineTypeGrid.querySelectorAll('.tcp-line-type-item').forEach((item, index) => {
+      item.classList.toggle('active', [0, 1, 2, 3, 4, 5, 6, 8][index] === representative.type);
+    });
     this.updateBorderPreview();
+    this.updateImmediateBorderAvailability();
 
     // 배경
     if (this.bgGradient) this.bgGradient.populate(cp, this.canAuthorGradient());
@@ -1015,7 +1077,29 @@ export class CellBorderBgDialog extends ModalDialog {
       this.diagSlashBits, this.diagBackSlashBits, this.diagCenterLine]);
   }
 
+  /** Palette/checkbox changes alone are not document edits, including BFID 0. */
+  private borderFillFormState(): string {
+    const radios = this.activeTabId === 'background' ? this.bgScopeRadios
+      : this.activeTabId === 'diagonal' ? this.diagScopeRadios : this.borderScopeRadios;
+    return JSON.stringify({
+      borders: this.borderEdits,
+      background: [this.bgColorRadio.checked, this.bgColorPicker.value,
+        this.bgPatternColorPicker.value, this.bgPatternTypeSelect.value,
+        this.bgGradient?.mode, this.bgGradient?.start.value,
+        this.bgGradient?.end.value, this.bgGradient?.direction.value],
+      diagonal: this.diagonalFormState(),
+      scope: radios?.find(radio => radio.checked)?.value ?? 'selected',
+    });
+  }
+
   protected onConfirm(): void | boolean {
+    if (this.initialBorderFillForm !== undefined
+      && this.borderFillFormState() === this.initialBorderFillForm) return;
+    if (this.automaticBorderChanged && JSON.stringify(this.borderEdits) !== this.initialBorderPreview
+      && !this.canApplyImmediateBorderPreview()) {
+      showToast({message: '바로 적용한 테두리는 현재 셀에만 적용할 수 있습니다. 범위를 선택된 셀로 되돌리거나 창을 다시 열어 주세요.'});
+      return false;
+    }
     const { sec, ppi, ci } = this.tableCtx;
     let background: Partial<CellProperties> | undefined;
     try { background = this.bgGradient?.patch(this.canAuthorGradient(true)); }
