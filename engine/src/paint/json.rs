@@ -963,6 +963,9 @@ impl PaintOp {
                     image.contrast
                 );
                 let opacity = image.opacity.clamp(0.0, 1.0);
+                if let Some(g) = &image.glow {
+                    let _=write!(buf,",\"glow\":{{\"color\":\"#{:06x}\",\"opacity\":{},\"sigma\":{}}}",g.color,g.opacity,g.sigma);
+                }
                 if opacity < 1.0 {
                     let _ = write!(buf, ",\"opacity\":{:.6}", opacity);
                 }

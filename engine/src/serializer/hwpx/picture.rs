@@ -334,9 +334,22 @@ fn picture_alpha_str(transparency: u8) -> String {
 }
 
 fn write_effects<W: Write>(w: &mut Writer<W>, pic: &Picture) -> Result<(), SerializeError> {
+    if let Some(raw) = &pic.effects.raw_xml {
+        w.get_mut().write_all(raw.as_bytes()).map_err(|e| SerializeError::XmlError(e.to_string()))?;
+        return Ok(());
+    }
     start_tag(w, "hp:effects")?;
     if let Some(shadow) = &pic.effects.shadow {
         write_shadow(w, shadow)?;
+    }
+    if let Some(glow) = &pic.effects.glow {
+        let alpha=glow.alpha.to_string();let radius=glow.radius.to_string();
+        start_tag_attrs(w,"hp:glow", &[("alpha",&alpha),("radius",&radius)])?;
+        write_effect_color(w,&EffectColor {
+            color_type:Some("RGB".into()),scheme_idx:Some("-1".into()),system_idx:Some("-1".into()),preset_idx:Some("-1".into()),
+            rgb:Some(crate::model::image::EffectRgb {r:Some(((glow.color>>16)&255).to_string()),g:Some(((glow.color>>8)&255).to_string()),b:Some((glow.color&255).to_string())}),
+        })?;
+        end_tag(w,"hp:glow")?;
     }
     end_tag(w, "hp:effects")?;
     Ok(())
@@ -920,6 +933,7 @@ mod tests {
                     }),
                 }),
             }),
+            ..Default::default()
         };
 
         let xml = serialize(&pic, &mut ctx);

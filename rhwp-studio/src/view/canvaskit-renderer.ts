@@ -1939,7 +1939,7 @@ export class CanvasKitLayerRenderer {
       const src = crop
         ? this.canvasKit.XYWHRect(crop.x, crop.y, crop.width, crop.height)
         : this.canvasKit.XYWHRect(0, 0, imageWidth, imageHeight);
-      this.drawImageRect(canvas, image, src, this.canvasKit.XYWHRect(dstX, dstY, dstW, dstH), opacity);
+      this.drawImageRect(canvas, image, src, this.canvasKit.XYWHRect(dstX, dstY, dstW, dstH), opacity, op.glow);
     };
 
     const fillMode = op.fillMode ?? 'fitToSize';
@@ -1967,16 +1967,25 @@ export class CanvasKitLayerRenderer {
     }
   }
 
-  private drawImageRect(canvas: SkCanvas, image: SkImage, source: Rect, dest: Rect, opacity = 1): void {
+  private drawImageRect(canvas: SkCanvas, image: SkImage, source: Rect, dest: Rect, opacity = 1, glow?: LayerImageOp['glow']): void {
     const paint = new this.canvasKit.Paint();
     paint.setAntiAlias?.(true);
     if (opacity < 1) {
       paint.setAlphaf(opacity);
     }
+    let filter;
+    if (glow && /^#[0-9a-f]{6}$/i.test(glow.color) && Number.isFinite(glow.sigma) && glow.sigma>0
+      && Number.isFinite(glow.opacity) && glow.opacity>0 && glow.opacity<=1) {
+      const rgb=Number.parseInt(glow.color.slice(1),16);
+      filter=this.canvasKit.ImageFilter.MakeDropShadow(0,0,glow.sigma,glow.sigma,
+        this.canvasKit.Color((rgb>>16)&255,(rgb>>8)&255,rgb&255,glow.opacity),null);
+      paint.setImageFilter(filter);
+    }
     try {
       canvas.drawImageRect(image, source, dest, paint);
     } finally {
       paint.delete?.();
+      filter?.delete();
     }
   }
 

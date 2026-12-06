@@ -14,6 +14,10 @@ export async function loadTransparentFillModel(uiSource = new URL('../rhwp-studi
     const colors = stripTypeScriptTypes(fs.readFileSync(new URL('./color-ref.ts', url), 'utf8'));
     return "from 'data:text/javascript;base64," + Buffer.from(colors).toString('base64') + "'";
   });
+  source = source.replace(/from\s+(['"])\.\/picture-glow-model\.ts\1/g, () => {
+    const glow = stripTypeScriptTypes(fs.readFileSync(new URL('./picture-glow-model.ts', url), 'utf8'));
+    return `from ${JSON.stringify('data:text/javascript;base64,' + Buffer.from(glow).toString('base64'))}`;
+  });
   return import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 }
 

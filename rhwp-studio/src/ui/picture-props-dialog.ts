@@ -17,6 +17,8 @@ import type { CommandServices } from '@/command/types';
 import { userSettings } from '@/core/user-settings';
 import { enableDialogDrag } from './dialog-drag';
 import { colorRefToHex } from './color-ref.ts';
+import { pictureGlowForm } from './picture-glow-model.ts';
+import { showToast } from './toast';
 import {
   buildPicturePropsPatch,
   resolvePicturePropsApplyTarget,
@@ -84,6 +86,24 @@ export class PicturePropsDialog {
   private innerControlIdx = 0;
   private props: PictureProperties | null = null;
   private shapeProps: ShapeProperties | null = null;
+  private glowNoneCheck!: HTMLInputElement;
+  private glowColorInput!: HTMLInputElement;
+  private glowTransparencyInput!: HTMLInputElement;
+  private glowRadiusInput!: HTMLInputElement;
+
+  private glowEditable(): boolean {
+    const context = this.services?.getContext();
+    const ih = this.services?.getInputHandler();
+    const ref = ih?.getSelectedPictureRef();
+    return this.objectType === 'image' && !this.headerFooter && !this.cellPath
+      && this.props?.pictureGlowSupported === true && Boolean(context?.hasDocument && context.isEditable
+        && context.editMode === 'normal' && !context.isFormMode && context.inPictureObjectSelection
+        && !context.inTable && !context.inNestedTable && !context.inCellSelectionMode && !context.inTableObjectSelection)
+      && Boolean(ih && !ih.isMultiPictureSelection() && ref?.type === 'image'
+        && ref.sec === this.sec && ref.ppi === this.para && ref.ci === this.ci
+        && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
+  }
+
 
   // ── 기본 탭 컨트롤 ──
   // 크기
@@ -1823,60 +1843,32 @@ export class PicturePropsDialog {
   private buildGlowPanel(): HTMLDivElement {
     const panel = document.createElement('div');
     panel.className = 'dialog-tab-panel';
-
     const fs = this.fieldset('네온 효과');
     panel.appendChild(fs);
-
     const noneLabel = this.checkboxLabel('네온 없음');
-    const noneCheck = noneLabel.querySelector('input') as HTMLInputElement;
-    noneCheck.checked = true;
+    this.glowNoneCheck = noneLabel.querySelector('input') as HTMLInputElement;
     fs.appendChild(noneLabel);
-
-    // 3×6 프리셋 그리드
-    const grid = document.createElement('div');
-    grid.className = 'pp-preset-grid pp-glow-grid';
-    for (let i = 0; i < 18; i++) {
-      const btn = document.createElement('button');
-      btn.className = 'pp-preset-btn';
-      btn.textContent = '🖼';
-      btn.disabled = true;
-      grid.appendChild(btn);
+    this.glowColorInput = this.colorInput('#ffff00');
+    this.glowTransparencyInput = this.numberInput(0, 100, 1);
+    this.glowRadiusInput = this.numberInput(0.5, 30, 0.1);
+    for (const [label, input, unit] of [
+      ['색', this.glowColorInput, ''],
+      ['투명도', this.glowTransparencyInput, '%'],
+      ['크기', this.glowRadiusInput, 'pt'],
+    ] as const) {
+      const row = this.row(); row.appendChild(this.label(label)); row.appendChild(input);
+      if (unit) row.appendChild(this.unit(unit));
+      fs.appendChild(row);
     }
-    fs.appendChild(grid);
-
-    // 속성
-    const colorRow = this.row();
-    colorRow.appendChild(this.label('색'));
-    const colorInput = this.colorInput('#ffff00');
-    colorInput.disabled = true;
-    colorRow.appendChild(colorInput);
-    fs.appendChild(colorRow);
-
-    const transRow = this.row();
-    transRow.appendChild(this.label('투명도'));
-    const transSlider = document.createElement('input');
-    transSlider.type = 'range';
-    transSlider.className = 'pp-slider';
-    transSlider.disabled = true;
-    transRow.appendChild(transSlider);
-    const transInput = this.numberInput(0, 100, 1);
-    transInput.disabled = true;
-    transRow.appendChild(transInput);
-    fs.appendChild(transRow);
-
-    const sizeRow = this.row();
-    sizeRow.appendChild(this.label('크기'));
-    const sizeSlider = document.createElement('input');
-    sizeSlider.type = 'range';
-    sizeSlider.className = 'pp-slider';
-    sizeSlider.disabled = true;
-    sizeRow.appendChild(sizeSlider);
-    const sizeInput = this.numberInput(0, 100, 1);
-    sizeInput.disabled = true;
-    sizeRow.appendChild(sizeInput);
-    sizeRow.appendChild(this.unit('pt'));
-    fs.appendChild(sizeRow);
-
+    const update = () => {
+      const editable = this.glowEditable();
+      this.glowNoneCheck.disabled = !editable;
+      for (const input of [this.glowColorInput, this.glowTransparencyInput, this.glowRadiusInput]) {
+        input.disabled = !editable || this.glowNoneCheck.checked;
+      }
+    };
+    this.glowNoneCheck.addEventListener('change', update);
+    update();
     return panel;
   }
 
@@ -1944,6 +1936,9 @@ export class PicturePropsDialog {
 
   private captureApplyForm(): PicturePropsApplyForm {
     return {
+      glow: this.glowNoneCheck ? { editable: this.glowEditable(), enabled: !this.glowNoneCheck.checked,
+        color: this.glowColorInput.value, transparency: this.glowTransparencyInput.value,
+        radiusPt: this.glowRadiusInput.value } : undefined,
       common: {
         sizeProtect: this.sizeFixedCheck.checked,
         width: this.widthInput.value,
@@ -2081,8 +2076,18 @@ export class PicturePropsDialog {
           target.sec, target.para, target.cellPath, target.innerControlIdx, patch,
         );
         return;
-      case 'body-picture':
-        this.wasm.setPictureProperties(target.sec, target.para, target.ci, patch);
+      case 'body-picture': {
+        if ('glow' in patch) {
+          const live = this.wasm.getPictureProperties(target.sec, target.para, target.ci);
+          if (!this.glowEditable() || live?.pictureGlowSupported !== true) throw new Error('현재 그림의 네온 효과는 편집할 수 없습니다.');
+        }
+        const result = this.wasm.setPictureProperties(target.sec, target.para, target.ci, patch);
+        if ('glow' in patch) {
+          const actual = this.wasm.getPictureProperties(target.sec, target.para, target.ci)?.glow ?? null;
+          const expected = patch.glow as PictureProperties['glow'];
+          if (!result?.ok || (actual === null ? expected !== null : !expected || actual.color !== expected.color || actual.transparency !== expected.transparency || actual.radius !== expected.radius)) throw new Error('그림 네온 효과를 적용하지 못했습니다.');
+        }
+      }
     }
   }
 
@@ -2120,13 +2125,13 @@ export class PicturePropsDialog {
       this.showDescriptionPrompt();
       return;
     }
-    const patch = buildPicturePropsPatch(
-      this.objectType,
-      this.props,
-      this.shapeProps,
-      this.captureApplyForm(),
-    );
-    if (Object.keys(patch).length > 0) this.applyPropertyPatch(patch);
+    try {
+      const patch = buildPicturePropsPatch(this.objectType, this.props, this.shapeProps, this.captureApplyForm());
+      if (Object.keys(patch).length > 0) this.applyPropertyPatch(patch);
+    } catch (error) {
+      showToast({message: String(error), durationMs: 7000});
+      return;
+    }
     this.hide();
   }
 
@@ -2136,6 +2141,15 @@ export class PicturePropsDialog {
 
   private populateFromProps(): void {
     if (!this.props) return;
+    if (this.glowNoneCheck) {
+      const form = pictureGlowForm(this.props, this.glowEditable());
+      this.glowNoneCheck.checked = !form.enabled;
+      this.glowNoneCheck.disabled = !form.editable;
+      this.glowColorInput.value = form.color;
+      this.glowTransparencyInput.value = form.transparency;
+      this.glowRadiusInput.value = form.radiusPt;
+      for (const input of [this.glowColorInput, this.glowTransparencyInput, this.glowRadiusInput]) input.disabled = !form.editable || !form.enabled;
+    }
     // [Task #741 후속 — 한컴 viewer 정합] 외부 file path 그림 영역 dialog 표시 영역.
     // props.externalPath 영역 영역 그대로 표시 (resolved path 영역, 한컴 viewer 영역 영역
     // 원본 절대 경로 영역 영역 access 부재 시 HWP file 영역 영역 같은 dir 영역 image 영역
