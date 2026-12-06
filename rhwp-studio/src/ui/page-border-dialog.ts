@@ -4,6 +4,9 @@ import type { CommandServices } from '@/command/types';
 import { applyThroughRouter } from './dialog-apply';
 import type { PageBorderFillSettings, BorderLineProps } from '@/core/types';
 import type { WasmBridge } from '@/core/wasm-bridge';
+import { pageBackgroundForm, buildPageBackgroundPatch } from './page-background-model';
+import type { PageBackgroundForm } from './page-background-model';
+import { showToast } from './toast';
 
 const HWPUNIT_PER_MM = 7200 / 25.4;
 
@@ -48,6 +51,12 @@ export class PageBorderDialog extends ModalDialog {
   private bgColorInput!: HTMLInputElement;
   private bgPatternColorInput!: HTMLInputElement;
   private bgPatternSelect!: HTMLSelectElement;
+  private bgGradientRadio!: HTMLInputElement;
+  private bgPreserveRadio!: HTMLInputElement;
+  private bgGradientStart!: HTMLInputElement;
+  private bgGradientEnd!: HTMLInputElement;
+  private bgGradientAngle!: HTMLSelectElement;
+  private initialBackground!: PageBackgroundForm;
   private fillAreaPaper!: HTMLInputElement;
 
   private borderEdits: Record<Side, BorderLineProps> = {
@@ -113,7 +122,14 @@ export class PageBorderDialog extends ModalDialog {
 
   protected onConfirm(): boolean {
     const applyPage = this.radioValue('page-border-apply', 'all');
-    const next: PageBorderFillSettings = {
+    let background: Partial<PageBorderFillSettings>;
+    try {
+      background = buildPageBackgroundPatch(this.initialBackground, this.backgroundForm(), this.settings.supportsLinearGradient === true);
+    } catch (error) {
+      showToast({ message: error instanceof Error ? error.message : '배경을 적용하지 못했습니다.' });
+      return false;
+    }
+    const next: Partial<PageBorderFillSettings> = {
       ...this.settings,
       basis: this.basisPaper.checked ? 'paper' : 'page',
       spacingLeft: mmToHwp(parseFloat(this.spacingInputs.Left.value)),
@@ -124,10 +140,6 @@ export class PageBorderDialog extends ModalDialog {
       borderRight: this.borderNoneCheck.checked ? noneBorder() : { ...this.borderEdits.Right },
       borderTop: this.borderNoneCheck.checked ? noneBorder() : { ...this.borderEdits.Top },
       borderBottom: this.borderNoneCheck.checked ? noneBorder() : { ...this.borderEdits.Bottom },
-      fillType: this.bgColorRadio.checked ? 'solid' : 'none',
-      fillColor: this.bgColorInput.value,
-      patternColor: this.bgPatternColorInput.value,
-      patternType: parseInt(this.bgPatternSelect.value, 10),
       fillArea: this.fillAreaPaper.checked
         ? 'paper'
         : (this.radioValue('page-border-fill-area', 'page') as 'page' | 'border'),
@@ -135,6 +147,10 @@ export class PageBorderDialog extends ModalDialog {
       hideFill: applyPage === 'exceptFirst',
       applyPage: applyPage === 'exceptFirst' ? 'exceptFirst' : 'all',
     };
+    // Retain the referenced source brush on an unchanged background, including
+    // imported gradient/image variants outside this dialog's authoring scope.
+    for (const key of ['fillType', 'fillColor', 'patternColor', 'patternType', 'gradient', 'supportsLinearGradient'] as const) delete next[key];
+    Object.assign(next, background);
 
     // [쪽 테두리/배경 이관] snapshot 으로 라우팅(#2077 동형). services 미주입 시 직접 적용 fallback.
     const apply = () => this.wasm.setPageBorderFill(this.sectionIdx, next);
@@ -219,15 +235,39 @@ export class PageBorderDialog extends ModalDialog {
     });
     const colorRow = this.row();
     colorRow.append(this.bgColorRadio, this.bgColorInput, this.label('무늬 색'), this.bgPatternColorInput, this.bgPatternSelect);
-    const grad = this.radio('page-border-bg', 'gradient', '그라데이션');
-    grad.disabled = true;
+    this.bgGradientRadio = this.radio('page-border-bg', 'gradient', '선형 그러데이션');
+    this.bgGradientRadio.disabled = this.settings.supportsLinearGradient !== true;
+    this.bgGradientAngle = document.createElement('select');
+    this.bgGradientAngle.className = 'dialog-select';
+    this.bgGradientAngle.setAttribute('aria-label', '그러데이션 방향');
+    for (const [value, text] of [['0', '세로'], ['90', '가로']]) {
+      const option = document.createElement('option');
+      option.value = value; option.textContent = text;
+      this.bgGradientAngle.appendChild(option);
+    }
+    this.bgGradientStart = document.createElement('input');
+    this.bgGradientStart.type = 'color';
+    this.bgGradientStart.setAttribute('aria-label', '그러데이션 시작 색');
+    this.bgGradientEnd = document.createElement('input');
+    this.bgGradientEnd.type = 'color';
+    this.bgGradientEnd.setAttribute('aria-label', '그러데이션 끝 색');
+    for (const color of [this.bgGradientStart, this.bgGradientEnd]) color.style.cssText = 'width:74px;height:24px;';
+    const updateGradient = () => {
+      const enabled = this.bgGradientRadio.checked && this.settings.supportsLinearGradient === true;
+      for (const control of [this.bgGradientAngle, this.bgGradientStart, this.bgGradientEnd]) control.disabled = !enabled;
+    };
+    for (const radio of [this.bgNoneRadio, this.bgColorRadio, this.bgGradientRadio]) radio.addEventListener('change', updateGradient);
+    this.bgPreserveRadio = this.radio('page-border-bg', 'preserve', '기존 배경 유지 (이 창에서 편집하지 않는 배경)');
+    this.bgPreserveRadio.addEventListener('change', updateGradient);
     const picture = this.checkbox('그림');
     picture.disabled = true;
     const gradRow = this.row();
-    gradRow.append(this.radioRow(grad), this.disabledSelect(['세로', '가로', '오른쪽 대각선']), this.disabledSwatch(), this.disabledSwatch());
+    gradRow.append(this.radioRow(this.bgGradientRadio), this.bgGradientAngle, this.bgGradientStart, this.bgGradientEnd);
     const pictureRow = this.row();
     pictureRow.append(this.checkboxRow(picture), this.disabledSelect(['문서에 포함']), this.disabledSelect(['크기에 맞추어']), this.label('밝기'), this.disabledInput('0'));
-    fill.append(this.radioRow(this.bgNoneRadio), colorRow, gradRow, pictureRow);
+    const preserveRow = this.radioRow(this.bgPreserveRadio);
+    preserveRow.hidden = pageBackgroundForm(this.settings).mode !== 'preserve';
+    fill.append(this.radioRow(this.bgNoneRadio), colorRow, gradRow, preserveRow, pictureRow);
     root.appendChild(fill);
 
     const area = this.group('채울 영역');
@@ -315,11 +355,21 @@ export class PageBorderDialog extends ModalDialog {
       .querySelectorAll<HTMLInputElement>('input[name="page-border-apply"][value="all"]')
       .forEach(input => { input.checked = !(this.settings.hideBorder || this.settings.hideFill); });
 
-    this.bgColorRadio.checked = this.settings.fillType === 'solid';
-    this.bgNoneRadio.checked = this.settings.fillType !== 'solid';
+    const background = pageBackgroundForm(this.settings);
+    this.bgColorRadio.checked = background.mode === 'solid';
+    this.bgNoneRadio.checked = background.mode === 'none';
+    this.bgGradientRadio.checked = background.mode === 'gradient';
+    this.bgPreserveRadio.checked = background.mode === 'preserve';
     this.bgColorInput.value = this.settings.fillColor || '#ffffff';
     this.bgPatternColorInput.value = this.settings.patternColor || '#000000';
     this.bgPatternSelect.value = String(this.settings.patternType || 0);
+    this.bgGradientStart.value = background.gradientStart;
+    this.bgGradientEnd.value = background.gradientEnd;
+    this.bgGradientAngle.value = background.gradientAngle;
+    for (const control of [this.bgGradientAngle, this.bgGradientStart, this.bgGradientEnd]) {
+      control.disabled = background.mode !== 'gradient' || this.settings.supportsLinearGradient !== true;
+    }
+    this.initialBackground = this.backgroundForm();
     const fillArea = this.dialog.querySelector<HTMLInputElement>(
       `input[name="page-border-fill-area"][value="${this.settings.fillArea || 'paper'}"]`,
     );
@@ -331,6 +381,15 @@ export class PageBorderDialog extends ModalDialog {
   private switchTab(idx: number): void {
     this.tabs.forEach((tab, i) => tab.classList.toggle('active', i === idx));
     this.panels.forEach((panel, i) => panel.classList.toggle('active', i === idx));
+  }
+
+  private backgroundForm(): PageBackgroundForm {
+    return {
+      mode: this.radioValue('page-border-bg', 'preserve') as PageBackgroundForm['mode'],
+      color: this.bgColorInput.value, patternColor: this.bgPatternColorInput.value,
+      patternType: this.bgPatternSelect.value, gradientStart: this.bgGradientStart.value,
+      gradientEnd: this.bgGradientEnd.value, gradientAngle: this.bgGradientAngle.value,
+    };
   }
 
   private tabContent(): HTMLDivElement {
