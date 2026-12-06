@@ -992,6 +992,8 @@ export interface PageLayerTree {
   };
   fontResources?: LayerFontResources;
   resources?: LayerResources;
+  /** Semantic source table emitted by the layer API; independent of visual alternatives. */
+  textSources?: LayerTextSourceEntry[];
   root: LayerNode;
 }
 
@@ -1173,6 +1175,10 @@ export interface LayerTextRunOp {
   bbox: LayerBounds;
   text: string;
   displayText?: string;
+  source?: LayerTextSourceSpan;
+  clusters?: LayerTextCluster[];
+  projectionKind?: string;
+  clusterBasis?: string;
   /** Run-local baseline offset from bbox.y when placement is absent. */
   baseline?: number;
   rotation?: number;
@@ -1514,6 +1520,7 @@ export interface LayerGlyphRunOp {
 export interface LayerGlyphOutlineOp {
   type: 'glyphOutline';
   bbox: LayerBounds;
+  source?: LayerTextSourceSpan;
   variant?: LayerTextVariantMeta;
   payloadKind?: LayerGlyphOutlinePayloadKind;
   payloadResourceKey?: string;
@@ -1550,6 +1557,29 @@ export interface LayerTextSourceSpan {
   utf8Range: LayerTextSourceRange;
   utf16Range: LayerTextSourceRange;
   stableSourceKey?: string;
+}
+
+export interface LayerTextSourceEntry extends LayerTextSourceSpan {
+  text: string;
+  annotations: LayerTextSourceAnnotation[];
+}
+
+export type LayerTextSourceAnnotation =
+  | { kind: 'paragraphEnd' | 'lineBreakEnd'; offsetUtf8: number; offsetUtf16: number }
+  | {
+    kind: 'fieldMarker'; marker: string;
+    rangeUtf8: LayerTextSourceRange; rangeUtf16: LayerTextSourceRange;
+    shapeMarkerIndex?: number;
+  };
+
+/** Text-run cluster projection emitted separately from shaped glyph clusters. */
+export interface LayerTextCluster {
+  sourceRangeUtf8: LayerTextSourceRange;
+  textRangeUtf8: LayerTextSourceRange;
+  textRangeUtf16: LayerTextSourceRange;
+  projection: string;
+  origin: LayerPoint;
+  advance: LayerVector;
 }
 
 export interface LayerTextRunPlacement {

@@ -37,13 +37,13 @@ import {
 import {
   appendPrintStyle,
   appendSvgPage,
-  createPrintPage,
   pdfPrintTitle,
   printProgressText,
   printReadyText,
   type PrintIntent,
   type PrintPage,
 } from '@/command/print-pages';
+import { preparePrintPage } from '@/command/print-preparation';
 import {
   createPrintPreviewSurface,
   createPrintSurface,
@@ -585,9 +585,7 @@ async function preparePrintPages(
   const printPages: PrintPage[] = [];
   for (let i = 0; i < pageCount; i++) {
     onProgress(i + 1, pageCount);
-    const svg = wasm.renderPageSvgWithProfile(i, 'print');
-    const pageInfo = wasm.getPageInfo(i);
-    printPages.push(createPrintPage(svg, pageInfo, i));
+    printPages.push(preparePrintPage(wasm, i));
     if (i % 5 === 0) await new Promise(resolve => setTimeout(resolve, 0));
   }
   return printPages;
