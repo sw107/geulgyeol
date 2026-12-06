@@ -45,6 +45,9 @@ export class PageBorderDialog extends ModalDialog {
   private immediateCheck!: HTMLInputElement;
   private previewSvg!: SVGSVGElement;
   private basisPaper!: HTMLInputElement;
+  private headerInside!: HTMLInputElement;
+  private footerInside!: HTMLInputElement;
+  private inclusionDocumentGeneration?: number;
   private spacingInputs!: Record<Side, HTMLInputElement>;
   private currentApplyPage = 'all';
   private applyGroups: HTMLInputElement[][] = [];
@@ -132,6 +135,12 @@ export class PageBorderDialog extends ModalDialog {
       showToast({message: '이 엔진은 첫 쪽만 적용을 지원하지 않습니다.'});
       return false;
     }
+    const inclusionChanged = this.headerInside.checked !== this.settings.headerInside
+      || this.footerInside.checked !== this.settings.footerInside;
+    if (inclusionChanged && (this.settings.supportsHeaderFooterInclusion !== true || this.basisPaper.checked)) {
+      showToast({message: '머리말·꼬리말 포함은 지원하는 엔진의 쪽 기준에서 설정하세요.'});
+      return false;
+    }
     let background: Partial<PageBorderFillSettings>;
     try {
       background = buildPageBackgroundPatch(this.initialBackground, this.backgroundForm(), this.settings.supportsLinearGradient === true);
@@ -142,6 +151,8 @@ export class PageBorderDialog extends ModalDialog {
     const next: Partial<PageBorderFillSettings> = {
       ...this.settings,
       basis: this.basisPaper.checked ? 'paper' : 'page',
+      headerInside: this.headerInside.checked,
+      footerInside: this.footerInside.checked,
       spacingLeft: initial?.spacing.Left === this.spacingInputs.Left.value ? this.settings.spacingLeft : mmToHwp(parseFloat(this.spacingInputs.Left.value)),
       spacingRight: initial?.spacing.Right === this.spacingInputs.Right.value ? this.settings.spacingRight : mmToHwp(parseFloat(this.spacingInputs.Right.value)),
       spacingTop: initial?.spacing.Top === this.spacingInputs.Top.value ? this.settings.spacingTop : mmToHwp(parseFloat(this.spacingInputs.Top.value)),
@@ -177,10 +188,21 @@ export class PageBorderDialog extends ModalDialog {
       next.pageVariant = this.currentVariant;
     } else delete next.pageVariant;
     delete next.supportsPageParity; delete next.variantPresent;
+    delete next.supportsHeaderFooterInclusion;
     delete next.supportsFirstPageOnly; delete next.firstPageBorder; delete next.firstPageFill;
 
     // [쪽 테두리/배경 이관] snapshot 으로 라우팅(#2077 동형). services 미주입 시 직접 적용 fallback.
-    const apply = () => this.wasm.setPageBorderFill(this.sectionIdx, next);
+    const apply = () => {
+      if (inclusionChanged) {
+        const live = this.wasm.getPageBorderFill(this.sectionIdx, this.currentVariant);
+        if (this.wasm.documentGeneration !== this.inclusionDocumentGeneration
+          || live.supportsHeaderFooterInclusion !== true || live.basis !== this.settings.basis
+          || live.headerInside !== this.settings.headerInside || live.footerInside !== this.settings.footerInside) {
+          throw new Error('쪽 설정이 변경되었습니다. 대화상자를 다시 여세요.');
+        }
+      }
+      return this.wasm.setPageBorderFill(this.sectionIdx, next);
+    };
     return applyThroughRouter({
       services: this.services,
       label: 'PageBorderDialog',
@@ -333,6 +355,9 @@ export class PageBorderDialog extends ModalDialog {
     const group = this.group('위치');
     this.basisPaper = this.radio('page-border-basis', 'paper', '종이 기준');
     const basisPage = this.radio('page-border-basis', 'page', '쪽 기준');
+    for (const control of [this.basisPaper, basisPage]) control.addEventListener('change', () => this.syncInclusionControls());
+    this.headerInside = this.checkbox('머리말 포함');
+    this.footerInside = this.checkbox('꼬리말 포함');
     const basisRow = this.row();
     basisRow.append(this.radioRow(this.basisPaper), this.radioRow(basisPage));
 
@@ -346,8 +371,8 @@ export class PageBorderDialog extends ModalDialog {
       basisRow,
       this.mmRow('왼쪽', this.spacingInputs.Left, '위쪽', this.spacingInputs.Top),
       this.mmRow('오른쪽', this.spacingInputs.Right, '아래쪽', this.spacingInputs.Bottom),
-      this.checkboxRow(this.disabledCheck('머리말 포함')),
-      this.checkboxRow(this.disabledCheck('꼬리말 포함')),
+      this.checkboxRow(this.headerInside),
+      this.checkboxRow(this.footerInside),
     );
     return group;
   }
@@ -381,6 +406,10 @@ export class PageBorderDialog extends ModalDialog {
     const basisPage = this.dialog.querySelector<HTMLInputElement>('input[name="page-border-basis"][value="page"]');
     if (basisPage) basisPage.checked = this.settings.basis === 'page';
 
+    this.inclusionDocumentGeneration = this.wasm.documentGeneration;
+    this.headerInside.checked = this.settings.headerInside;
+    this.footerInside.checked = this.settings.footerInside;
+    this.syncInclusionControls();
     this.spacingInputs.Left.value = String(hwpToMm(this.settings.spacingLeft));
     this.spacingInputs.Right.value = String(hwpToMm(this.settings.spacingRight));
     this.spacingInputs.Top.value = String(hwpToMm(this.settings.spacingTop));
@@ -422,6 +451,15 @@ export class PageBorderDialog extends ModalDialog {
     this.initialForm = this.formSnapshot();
   }
 
+  private syncInclusionControls(): void {
+    const disabled = this.basisPaper.checked || this.settings.supportsHeaderFooterInclusion !== true;
+    for (const control of [this.headerInside, this.footerInside]) control.disabled = disabled;
+    if (disabled) {
+      this.headerInside.checked = this.settings.headerInside;
+      this.footerInside.checked = this.settings.footerInside;
+    }
+  }
+
   private syncApplySelectors(value: string): void {
     this.currentApplyPage = value;
     for (const group of this.applyGroups) for (const control of group) {
@@ -433,6 +471,7 @@ export class PageBorderDialog extends ModalDialog {
 
   private formSnapshot(): string {
     return JSON.stringify({background: this.backgroundForm(), basis: this.basisPaper.checked,
+      headerInside: this.headerInside.checked, footerInside: this.footerInside.checked,
       spacing: Object.fromEntries(ALL_SIDES.map(side => [side, this.spacingInputs[side].value])),
       borders: this.borderEdits, borderNone: this.borderNoneCheck.checked,
       fillArea: this.fillAreaPaper.checked ? 'paper' : this.radioValue('page-border-fill-area', 'page'),

@@ -3019,6 +3019,18 @@ impl DocumentCore {
                     (body_bottom_margin - pbf_bottom).max(0.0),
                 ),
             };
+        let (page_border_top, page_border_bottom) =
+            if matches!(page_border_fill.basis, PageBorderBasis::BodyBased)
+                && page_border_fill.attr & 0x06 != 0
+            {
+                let borders = page_border_fill.border_fill_id.checked_sub(1)
+                    .and_then(|index| self.document.doc_info.border_fills.get(index as usize))
+                    .map(|brush| &brush.borders);
+                let rect = crate::renderer::layout::page_border_rect(
+                    &page_content.layout, page_border_fill, borders, self.dpi,
+                );
+                (rect.y.max(0.0), (page_content.layout.page_height - rect.y - rect.height).max(0.0))
+            } else { (page_border_top, page_border_bottom) };
         // 단별 영역 정보
         let cols_json: String = page_content
             .layout
@@ -3308,6 +3320,7 @@ impl DocumentCore {
             }
         }
 
+        border_json.push_str(",\"supportsHeaderFooterInclusion\":true");
         border_json.push_str(&format!(
             ",\"supportsFirstPageOnly\":true,\"firstPageBorder\":{},\"firstPageFill\":{},\"applyPage\":\"{}\"",
             section.section_def.first_page_border, section.section_def.first_page_fill,
@@ -3374,6 +3387,16 @@ impl DocumentCore {
         if request.as_ref().is_some_and(|value| super::page_border_variant::unchanged(value, &current)) {
             return Ok(format!("{{\"ok\":true,\"changed\":false,\"pageCount\":{}}}", self.page_count()));
         }
+        // Page-record geometry/inclusion changes never author the referenced brush.
+        let brush_changed = style_changed && request.as_ref().is_none_or(|value| {
+            let mut style = value.clone();
+            if let Some(object) = style.as_object_mut() {
+                for key in ["attr", "basis", "spacingLeft", "spacingRight", "spacingTop", "spacingBottom", "headerInside", "footerInside", "fillArea"] {
+                    object.remove(key);
+                }
+            }
+            !super::page_border_variant::style_unchanged(&style, &current)
+        });
         let inherited_json;
         let json = if explicit_variant {
             let mut request = request.ok_or_else(|| HwpError::RenderError("쪽 테두리/배경 요청이 잘못됐습니다".into()))?;
@@ -3383,7 +3406,7 @@ impl DocumentCore {
             inherited_json = request.to_string();
             inherited_json.as_str()
         } else { json };
-        let border_fill_id = if style_changed {
+        let border_fill_id = if brush_changed {
             let gradient = super::page_gradient::from_request(json)?;
             let desired_fill = gradient
                 .as_ref()

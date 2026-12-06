@@ -111,9 +111,9 @@ test('dialog confirms gradient through the existing single snapshot route and om
   const controls = {bgColorInput: {value: initial.color}, bgPatternColorInput: {value: initial.patternColor},
     bgPatternSelect: {value: initial.patternType}, bgGradientStart: {value: '#ff0000'}, bgGradientEnd: {value: '#0000ff'},
     bgGradientAngle: {value: '90'}};
-  const settings = {...base, borderFillId: 2, borderLeft: {}, borderRight: {}, borderTop: {}, borderBottom: {}};
+  const settings = {...base, headerInside: false, footerInside: false, borderFillId: 2, borderLeft: {}, borderRight: {}, borderTop: {}, borderBottom: {}};
   let mode = 'gradient';
-  Object.assign(dialog, controls, {settings, initialBackground: initial, basisPaper: {checked: true},
+  Object.assign(dialog, controls, {settings, initialBackground: initial, basisPaper: {checked: true}, headerInside: {checked: false}, footerInside: {checked: false},
     spacingInputs: Object.fromEntries(['Left', 'Right', 'Top', 'Bottom'].map(side => [side, {value: '0'}])),
     borderEdits: {Left: {}, Right: {}, Top: {}, Bottom: {}}, borderNoneCheck: {checked: true}, fillAreaPaper: {checked: true},
     radioValue: (name, fallback) => name === 'page-border-bg' ? mode : fallback,
