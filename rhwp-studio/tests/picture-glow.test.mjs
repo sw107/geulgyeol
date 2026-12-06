@@ -64,7 +64,7 @@ function fixture(caption=false){
   const f=glow.pictureGlowForm(p,true);dialog.glowNoneCheck={checked:!f.enabled};dialog.glowColorInput={value:f.color};dialog.glowTransparencyInput={value:f.transparency};dialog.glowRadiusInput={value:f.radiusPt};
   dialog.captionBtns=Array.from({length:9},(_,i)=>({classList:{contains:()=>i===(p.hasCaption?7:4)}}));
   dialog.captionSizeInput={value:(p.captionWidth*25.4/7200).toFixed(2)};dialog.captionGapInput={value:(p.captionSpacing*25.4/7200).toFixed(2)};dialog.captionExpandCheck={checked:p.captionIncludeMargin};
-  for(const field of ['tbVertAlignBtns','cornerBtns','shadowTypeBtns','picEffectRadios'])dialog[field]=[];
+  for(const field of ['tbVertAlignBtns','cornerBtns','shadowTypeBtns','picEffectRadios','arcBtns'])dialog[field]=[];
  }
  controls();return {d,wasm,history,dialog,context,controls,ci,para,ih,setMulti(v){multi=v;},setSelected(v){selected=v;},free(){history.clear(wasm);d.free();}};
 }
