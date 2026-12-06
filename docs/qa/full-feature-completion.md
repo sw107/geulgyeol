@@ -58,7 +58,7 @@
 | [본문 글자 수 PR 122](https://github.com/sw107/geulgyeol/pull/122) | `05d6262f204b71e9025977aeb8b383a71a8e453c` | Draft. 집중 13/13·TypeScript·UI 빌드 통과. 본문만 계산, 실제 앱 미검증 |
 | [PDF 안내 PR 123](https://github.com/sw107/geulgyeol/pull/123) | `1e6577d446f0b438a711d1ea11c3d3901a57852c` | Draft. 기존 집중 17/17. 문구 변경이며 PDF 검색/복사 결함은 미해결 |
 | [인쇄 원문 계약 준비 PR 125](https://github.com/sw107/geulgyeol/pull/125) | `fd2194159b2d3f4a504551bc889fa3e6feef6d12` | Draft. 집중 31/31·SDK 6사례·TypeScript·UI 빌드·독립 검토 통과. 선택적 preflight이며 실제 PDF 검색/복사·읽기 순서는 미해결 |
-| [떠 있는 그림 좌우 캡션 PR 126](https://github.com/sw107/geulgyeol/pull/126) | `10b069553d992ee4169cadf3383d237accffeafb` | Draft. 새 소스 후보로 집중 109/109·native 3/3·양 형식 저장/재열기·undo/redo·UI 빌드·독립 검토 통과. 일반 본문·단일·회전 없는 떠 있는 그림만 지원, 인라인/내용 편집·실제 GUI 미완료 |
+| [떠 있는 그림 좌우 캡션 PR 126](https://github.com/sw107/geulgyeol/pull/126) | `88c72171c6b04e23fce36b856aa200d871d23933` | Draft. 새 소스 후보로 집중 109/109·native 3/3·양 형식 저장/재열기·undo/redo·UI 빌드·독립 검토 통과. 일반 본문·단일·회전 없는 떠 있는 그림만 지원, 인라인/내용 편집·실제 GUI 미완료 |
 | [쪽 선형 그러데이션 PR 127](https://github.com/sw107/geulgyeol/pull/127) | `d162ad2be46702e83e69058d977dca5e47db64f5` | Draft. 새 소스 후보로 집중 8/8·native 6/6·양 형식 재열기·undo/redo·UI 빌드·독립 검토 통과. 두 색·가로/세로만 authoring, 고급 변형·그림 배경 만들기·실제 GUI 미완료 |
 | [미주 내용 번호 작게 PR 128](https://github.com/sw107/geulgyeol/pull/128) | `046f1edd8161dda1623af0db8314ded426e6440c` | Draft. UI 7/7·native 재열기 12회·새 WASM 재열기 4회·undo/redo·실제 번호 크기/기준선·UI 빌드·독립 검토 통과. 실제 Electron 대화상자·앱 Undo·native 저장 미검증 |
 
