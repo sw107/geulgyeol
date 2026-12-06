@@ -9,6 +9,26 @@ import { pageBodyViolation } from '@/core/page-body-limits';
 
 const HWPUNIT_PER_MM = 7200 / 25.4; // ≈283.46
 const PAPER_PRESET_TOLERANCE_HU = 3;
+const PAGE_DEF_KEYS = ['width', 'height', 'marginLeft', 'marginRight', 'marginTop', 'marginBottom', 'marginHeader', 'marginFooter', 'marginGutter', 'landscape', 'binding'] as const;
+
+function samePageDef(a: PageDef, b: PageDef): boolean {
+  return PAGE_DEF_KEYS.every(key => a[key] === b[key]);
+}
+
+function pageLength(input: HTMLInputElement, original: number): number {
+  const mm = Number(input.value);
+  if (input.value.trim() === '' || !Number.isFinite(mm) || mm < 0) {
+    throw new Error('용지 크기와 여백은 0 이상의 유효한 숫자로 입력하세요.');
+  }
+  // The form displays one decimal. An untouched display retains the current
+  // section's exact HU; document-wide apply copies that exact value elsewhere.
+  const hu = mm === hwpunitToMm(original) ? original : mmToHwpunit(mm);
+  if (!Number.isInteger(hu) || hu < 0 || hu > 0xffffffff) {
+    throw new Error('용지 크기와 여백이 지원 범위를 벗어났습니다.');
+  }
+  return hu;
+}
+
 
 function hwpunitToMm(hu: number): number {
   return Math.round(hu * 25.4 / 7200 * 10) / 10; // 소수 1자리
@@ -61,6 +81,8 @@ export class PageSetupDialog extends ModalDialog {
   private eventBus: EventBus;
   private sectionIdx: number;
   private pageDef!: PageDef;
+  private sectionPageDefs: PageDef[] = [];
+  private setupDocumentGeneration = 0;
 
   // 입력 필드 참조
   private paperSelect!: HTMLSelectElement;
@@ -79,8 +101,15 @@ export class PageSetupDialog extends ModalDialog {
   }
 
   show(): void {
+    const count = this.wasm.getSectionCount();
+    if (!Number.isInteger(count) || count <= 0 || this.sectionIdx < 0 || this.sectionIdx >= count) {
+      throw new Error('편집 용지를 설정할 구역이 없습니다.');
+    }
+    this.sectionPageDefs = Array.from({length: count}, (_, idx) => this.wasm.getPageDef(idx));
+    this.pageDef = this.sectionPageDefs[this.sectionIdx];
+    this.setupDocumentGeneration = this.wasm.documentGeneration;
     super.show(); // build() → createBody() 호출
-    this.pageDef = this.wasm.getPageDef(this.sectionIdx);
+    this.scopeSelect.value = 'all';
     this.populateFields();
   }
 
@@ -197,57 +226,85 @@ export class PageSetupDialog extends ModalDialog {
       const opt = document.createElement('option');
       opt.value = val;
       opt.textContent = text;
+      opt.disabled = val === 'new-section';
       this.scopeSelect.appendChild(opt);
     }
     scopeRow.appendChild(this.scopeSelect);
     scopeRow.style.marginTop = '4px';
     body.appendChild(scopeRow);
+    const scopeNote = document.createElement('div');
+    scopeNote.className = 'dialog-hint page-setup-scope-note';
+    scopeNote.textContent = '문서 전체는 모든 구역의 용지와 여백을 같게 적용합니다. 새 구역 추가는 아직 지원하지 않습니다.';
+    body.appendChild(scopeNote);
 
     return body;
   }
 
   protected onConfirm(): boolean {
-    // mm → HWPUNIT 변환
-    const landscape = this.landscapeRadios[1].checked;
-    let w = mmToHwpunit(parseFloat(this.widthInput.value) || 0);
-    let h = mmToHwpunit(parseFloat(this.heightInput.value) || 0);
+    try {
+      if (this.scopeSelect.value !== 'all') {
+        throw new Error('현재는 문서 전체에 적용할 수 있습니다. 새 구역 추가는 아직 지원하지 않습니다.');
+      }
+      this.assertLiveSetup();
+      const landscape = this.landscapeRadios[1].checked;
+      let w = pageLength(this.widthInput, landscape ? this.pageDef.height : this.pageDef.width);
+      let h = pageLength(this.heightInput, landscape ? this.pageDef.width : this.pageDef.height);
+      if (landscape) { [w, h] = [h, w]; }
+      const newDef: PageDef = {
+        width: w,
+        height: h,
+        marginLeft: pageLength(this.marginInputs.marginLeft, this.pageDef.marginLeft),
+        marginRight: pageLength(this.marginInputs.marginRight, this.pageDef.marginRight),
+        marginTop: pageLength(this.marginInputs.marginTop, this.pageDef.marginTop),
+        marginBottom: pageLength(this.marginInputs.marginBottom, this.pageDef.marginBottom),
+        marginHeader: pageLength(this.marginInputs.marginHeader, this.pageDef.marginHeader),
+        marginFooter: pageLength(this.marginInputs.marginFooter, this.pageDef.marginFooter),
+        marginGutter: pageLength(this.marginInputs.marginGutter, this.pageDef.marginGutter),
+        landscape,
+        binding: Number(this.bindingRadios.find(r => r.checked)?.value),
+      };
+      if (!Number.isInteger(newDef.binding) || newDef.binding < 0 || newDef.binding > 2) {
+        throw new Error('제본 방식을 선택하세요.');
+      }
+      const violation = pageBodyViolation(newDef);
+      if (violation) throw new Error(violation);
+      const changed = this.sectionPageDefs.map((before, idx) => ({before, idx}))
+        .filter(({before}) => !samePageDef(before, newDef));
+      if (changed.length === 0) return true;
 
-    // landscape는 PageDef에서 원본(세로) 크기로 저장
-    if (landscape) { [w, h] = [h, w]; }
-
-    const newDef: PageDef = {
-      width: w,
-      height: h,
-      marginLeft: mmToHwpunit(parseFloat(this.marginInputs['marginLeft'].value) || 0),
-      marginRight: mmToHwpunit(parseFloat(this.marginInputs['marginRight'].value) || 0),
-      marginTop: mmToHwpunit(parseFloat(this.marginInputs['marginTop'].value) || 0),
-      marginBottom: mmToHwpunit(parseFloat(this.marginInputs['marginBottom'].value) || 0),
-      marginHeader: mmToHwpunit(parseFloat(this.marginInputs['marginHeader'].value) || 0),
-      marginFooter: mmToHwpunit(parseFloat(this.marginInputs['marginFooter'].value) || 0),
-      marginGutter: mmToHwpunit(parseFloat(this.marginInputs['marginGutter'].value) || 0),
-      landscape,
-      binding: parseInt(this.bindingRadios.find(r => r.checked)?.value ?? '0'),
-    };
-
-    // [#4973] 본문이 소멸하는 여백은 받지 않는다. 렌더러가 용지 5% 여백으로 폴백해
-    // (Rust model/page.rs [Task #1583]) 화면은 멀쩡한데 저장값만 쓸 수 없게 되므로,
-    // 눈금자 핀이 드래그를 가두는 것과 같은 한도를 입력 자리에서도 건다.
-    const violation = pageBodyViolation(newDef);
-    if (violation) {
-      alert(violation);
+      const apply = () => {
+        this.assertLiveSetup();
+        for (const {idx} of changed) {
+          // Native updates the existing PageDef in place: send only these
+          // visible values, retaining every section's hidden metadata/content.
+          if (!this.wasm.setPageDef(idx, {...newDef}).ok) {
+            throw new Error('편집 용지를 적용하지 못했습니다.');
+          }
+        }
+      };
+      return applyThroughRouter({
+        services: this.services,
+        label: 'PageSetupDialog',
+        operationType: 'pageSetup',
+        operation: (ih) => { apply(); return ih.getCursorPosition(); },
+        fallback: () => { apply(); this.eventBus.emit('document-changed'); },
+      });
+    } catch (err) {
+      alert(err instanceof Error ? err.message : '편집 용지를 적용할 수 없습니다. 대화상자를 다시 여세요.');
       return false;
     }
+  }
 
-    // [편집 용지 이관] 쪽 정의 변경을 snapshot 으로 라우팅해 undo 가능(#2077 수식 속성 동형).
-    // services 미주입 환경(구 호출부)에서만 직접 적용 fallback.
-    const apply = () => this.wasm.setPageDef(this.sectionIdx, newDef);
-    return applyThroughRouter({
-      services: this.services,
-      label: 'PageSetupDialog',
-      operationType: 'pageSetup',
-      operation: (ih) => { apply(); return ih.getCursorPosition(); },
-      fallback: () => { if (apply().ok) this.eventBus.emit('document-changed'); },
-    });
+  private assertLiveSetup(): void {
+    const context = this.services?.getContext();
+    if (context && (!context.hasDocument || !context.isEditable || context.isFormMode || context.editMode !== 'normal')) {
+      throw new Error('일반 편집 모드에서 편집 용지를 설정하세요.');
+    }
+    if (this.wasm.documentGeneration !== this.setupDocumentGeneration
+      || this.wasm.getSectionCount() !== this.sectionPageDefs.length
+      || this.sectionPageDefs.some((before, idx) => !samePageDef(before, this.wasm.getPageDef(idx)))) {
+      throw new Error('문서나 구역의 용지 설정이 변경되었습니다. 대화상자를 다시 여세요.');
+    }
   }
 
   private populateFields(): void {
