@@ -148,6 +148,7 @@ export interface PicturePropsApplyForm {
     transparency?: string;
     transparencyEditable?: boolean;
   };
+  arcOutline?: {present: boolean; activeIndex: number; editable: boolean};
   image: {
     scale?: { x: string; y: string };
     crop?: RawBoxValues;
@@ -455,13 +456,20 @@ function appendNonOleShapePatch(
   shapeProps: ShapeProperties,
   form: PicturePropsApplyForm,
 ): void {
+  const arcEditable=shapeProps.arcOutlineTypeSupported === true && form.arcOutline?.editable === true;
+  const preserveDisplay=arcEditable || (shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
+  if (arcEditable && form.arcOutline?.present) {
+    const kind=form.arcOutline.activeIndex;
+    if (!Number.isInteger(kind) || kind < 0 || kind > 2) throw new Error('호 경계선을 선택해 주세요.');
+    addChanged(patch,'arcType',kind,shapeProps.arcType);
+  }
   appendShapeTextBox(patch, shapeProps, form.shapeTextBox);
   appendTransform(patch, shapeProps, form.transform);
   appendShapeLine(patch, shapeProps, form.line, true,
-    shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
+    preserveDisplay);
   appendShapeCorner(patch, shapeProps, form.shapeCorner);
   appendShapeFill(patch, shapeProps, form.shapeFill,
-    shapeProps.shadowTransparencySupported === true && form.shapeShadow.transparencyEditable === true);
+    preserveDisplay);
   appendShapeShadow(patch, shapeProps, form.shapeShadow);
 }
 

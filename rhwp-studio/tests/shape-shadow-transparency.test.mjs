@@ -74,7 +74,7 @@ function fixture(){
   dialog.fillTransInput={value:String(Math.round((p.fillAlpha??0)*100/255))};
   dialog.shadowTypeBtns=Array.from({length:10},(_,i)=>({classList:{contains:()=>i===p.shadowType}}));
   dialog.shadowColorInput={value:colors.colorRefToHex(p.shadowColor)};dialog.shadowHInput={value:(p.shadowOffsetX*25.4/7200).toFixed(1)};dialog.shadowVInput={value:(p.shadowOffsetY*25.4/7200).toFixed(1)};dialog.shadowTransInput={value:String(Math.round(p.shadowAlpha*100/255))};
-  dialog.picEffectRadios=[];
+  dialog.arcBtns=[];dialog.picEffectRadios=[];
  }
  controls();return {d,wasm,history,dialog,context,controls,ci,para,ih,ref,setMulti(v){multi=v;},setSelected(v){selected=v;},free(){history.clear(wasm);d.free();}};
 }

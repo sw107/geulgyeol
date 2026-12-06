@@ -29,6 +29,23 @@ pub(crate) fn requested_shadow_alpha(source: &str) -> Result<Option<u8>, HwpErro
         .filter(|v|*v<=255).map(|v|Some(v as u8)).ok_or_else(fail)
 }
 
+/// Validate only the new closure field, before the legacy flat property helpers.
+pub(crate) fn requested_arc_type(source: &str) -> Result<Option<u8>, HwpError> {
+    let fail=||HwpError::RenderError("호 경계선 값이 잘못됐습니다.".into());
+    let value:serde_json::Value=match serde_json::from_str(source) {
+        Ok(value)=>value,
+        Err(_) if source.contains("\"arcType\"")=>return Err(fail()),
+        Err(_)=>return Ok(None),
+    };
+    fn contains(v:&serde_json::Value)->bool {match v {
+        serde_json::Value::Object(o)=>o.contains_key("arcType") || o.values().any(contains),
+        serde_json::Value::Array(a)=>a.iter().any(contains),_=>false,
+    }}
+    if !contains(&value) {return Ok(None);}
+    value.as_object().and_then(|o|o.get("arcType")).and_then(|v|v.as_u64())
+        .filter(|v|*v<=2).map(|v|Some(v as u8)).ok_or_else(fail)
+}
+
 fn write_group_child_rendering(sa: &mut crate::model::shape::ShapeComponentAttr) {
 // Hancom uses rotMatrix to turn the image pixels. Encoding a
 // rotation inside scaMatrix alone preserves corners in our parser,
@@ -594,9 +611,15 @@ impl DocumentCore {
         let caption_json = Self::format_shape_caption_props_json(shape);
         let shadow_capability = parent_para_idx < self.document.sections[section_idx].paragraphs.len()
             && shape.supports_shadow_transparency();
+        let arc_json = match shape {
+            ShapeObject::Arc(arc)=>format!(",\"arcType\":{}",arc.arc_type),
+            _=>String::new(),
+        };
+        let arc_capability=parent_para_idx < self.document.sections[section_idx].paragraphs.len()
+            && shape.supports_arc_outline_type();
         Ok(format!(
-            "{{{}{}{}{}{}{},\"shadowTransparencySupported\":{}}}",
-            common_json, tb_json, extra_json, round_json, connector_json, caption_json, shadow_capability
+            "{{{}{}{}{}{}{}{},\"shadowTransparencySupported\":{},\"arcOutlineTypeSupported\":{}}}",
+            common_json, tb_json, extra_json, round_json, connector_json, caption_json, arc_json, shadow_capability, arc_capability
         ))
     }
     /// 글상자(Shape) 속성 변경 (네이티브).
@@ -609,6 +632,35 @@ impl DocumentCore {
     ) -> Result<String, HwpError> {
         use crate::document_core::helpers::{json_bool, json_i32, json_str};
 
+        let arc_type=requested_arc_type(props_json)?;
+        let filtered_arc_props;
+        let props_json=if let Some(kind)=arc_type {
+            let shape=self.resolve_shape_control_ref(section_idx,parent_para_idx,control_idx)?;
+            let ShapeObject::Arc(arc)=shape else {return Err(HwpError::RenderError("호 도형만 경계선을 바꿀 수 있습니다.".into()));};
+            let unchanged=arc.arc_type == kind;
+            let current:serde_json::Value=serde_json::from_str(&self.get_shape_properties_native(section_idx,parent_para_idx,control_idx)?).map_err(|_|HwpError::RenderError("호 속성을 읽지 못했습니다.".into()))?;
+            let mut other=serde_json::from_str::<serde_json::Value>(props_json).map_err(|_|HwpError::RenderError("호 경계선 값이 잘못됐습니다.".into()))?.as_object().unwrap().clone();
+            other.retain(|key,value|!matches!(key.as_str(),"arcType"|"arcOutlineTypeSupported"|"shadowTransparencySupported") && current.get(key)!=Some(value));
+            let other_json=serde_json::Value::Object(other.clone()).to_string();
+            if !unchanged {
+                let mut preview=shape.clone();Self::apply_shape_props_inner(&mut preview,&other_json);
+                if parent_para_idx >= self.document.sections[section_idx].paragraphs.len()
+                    || !shape.supports_arc_outline_type() || !preview.supports_arc_outline_type() {
+                    return Err(HwpError::RenderError("현재 호 도형의 경계선은 편집할 수 없습니다.".into()));
+                }
+            }
+            if other.is_empty() {
+                if unchanged {return Ok("{\"ok\":true,\"changed\":false}".into());}
+                let ShapeObject::Arc(arc)=self.resolve_shape_control_mut(section_idx,parent_para_idx,control_idx)? else {unreachable!()};
+                arc.arc_type=kind;
+                self.document.sections[section_idx].raw_stream=None;
+                self.recompose_section(section_idx);self.paginate_if_needed();
+                self.invalidate_page_tree_cache();
+                self.event_log.push(DocumentEvent::PictureResized {section:section_idx,para:parent_para_idx,ctrl:control_idx});
+                return Ok("{\"ok\":true}".into());
+            }
+            filtered_arc_props=other_json;&filtered_arc_props
+        } else {props_json};
         let shadow_alpha = requested_shadow_alpha(props_json)?;
         if let Some(alpha) = shadow_alpha {
             let shape = self.resolve_shape_control_ref(section_idx,parent_para_idx,control_idx)?;
@@ -843,6 +895,8 @@ impl DocumentCore {
                 }
             }
         }
+
+        if let (Some(kind),ShapeObject::Arc(arc))=(arc_type,&mut *shape) {arc.arc_type=kind;}
 
         // Rectangle 곡률
         if let crate::model::shape::ShapeObject::Rectangle(ref mut rect) = shape {

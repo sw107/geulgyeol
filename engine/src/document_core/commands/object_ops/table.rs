@@ -1517,6 +1517,7 @@ impl DocumentCore {
         props_json: &str,
     ) -> Result<String, HwpError> {
         let shadow_alpha = super::shape::requested_shadow_alpha(props_json)?;
+        let arc_type=super::shape::requested_arc_type(props_json)?;
         let path = Self::parse_cell_path_json(cell_path_json)?;
         let caption_changed = {
             let section = self.document.sections.get_mut(section_idx).ok_or_else(|| {
@@ -1540,6 +1541,9 @@ impl DocumentCore {
             if shadow_alpha.is_some_and(|alpha|
                 !shape.drawing().is_some_and(|drawing| drawing.shadow_alpha == alpha)) {
                 return Err(HwpError::RenderError("셀 안 도형의 그림자 투명도는 편집할 수 없습니다.".into()));
+            }
+            if arc_type.is_some_and(|kind|!matches!(shape,crate::model::shape::ShapeObject::Arc(arc) if arc.arc_type==kind)) {
+                return Err(HwpError::RenderError("셀 안 호 도형의 경계선은 편집할 수 없습니다.".into()));
             }
             Self::apply_shape_props_inner(shape, props_json)
         };
