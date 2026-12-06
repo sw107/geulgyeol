@@ -5555,6 +5555,14 @@ export class InputHandler {
     return this.cursor.isInCell() && !this.cursor.isInHeaderFooter() && !this.cursor.isInFootnote();
   }
 
+  /** Live authoring boundary shared by the root table/cell gradient controls. */
+  canEditRootTableBackground(): boolean {
+    return this.editMode === 'normal' && !this.isComposing
+      && !this.cursor.isInHeaderFooter() && !this.cursor.isInFootnote()
+      && !this.cursor.isInTextBox() && this.cursor.nestingDepth() <= 1
+      && !this.isPictureCaptionEditing();
+  }
+
   /** 셀 선택 모드인가? */
   isInCellSelectionMode(): boolean { return this.cursor.isInCellSelectionMode(); }
 

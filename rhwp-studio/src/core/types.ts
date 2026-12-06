@@ -495,6 +495,8 @@ export interface CellProperties {
   fillColor?: string;
   patternColor?: string;
   patternType?: number;
+  gradient?: PageGradientFill;
+  supportsCellLinearGradient?: boolean;
   /** 대각선 선 종류 (0=없음, 1=실선, 2=파선, ...) */
   diagonalLine?: number;
   /** / 대각선 방향 비트 */
@@ -565,6 +567,8 @@ export interface TableProperties {
   fillColor?: string;
   patternColor?: string;
   patternType?: number;
+  gradient?: PageGradientFill;
+  supportsCellLinearGradient?: boolean;
 }
 
 /** WASM getPageControlLayout() 반환 요소 */

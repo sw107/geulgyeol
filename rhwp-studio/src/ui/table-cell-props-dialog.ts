@@ -4,6 +4,9 @@ import type { WasmBridge } from '@/core/wasm-bridge';
 import type { CellProperties, TableProperties } from '@/core/types';
 import type { EventBus } from '@/core/event-bus';
 import type { CommandServices } from '@/command/types';
+import { CellGradientControls, cellGradientAllowed, runCellGradientTransaction } from './cell-gradient-background';
+import { applyThroughRouter } from './dialog-apply';
+import { showToast } from './toast';
 
 const HWPUNIT_PER_MM = 7200 / 25.4;
 
@@ -96,6 +99,9 @@ export class TableCellPropsDialog extends ModalDialog {
   private bgPreviewBox!: HTMLDivElement;
   /** 배경 적용 대상: 'cell' 또는 'table' */
   private bgTarget!: string;
+  private bgGradient?: CellGradientControls;
+  private gradientGeneration = -1;
+  private ordinaryInitial?: {cell: Record<string, string>; table: Record<string, string>};
 
   // ─── 기본 탭 필드 ───
   private basicWidthInput!: HTMLInputElement;
@@ -154,7 +160,9 @@ export class TableCellPropsDialog extends ModalDialog {
     const { sec, ppi, ci } = this.tableCtx;
     this.cellProps = this.wasm.getCellProperties(sec, ppi, ci, this.cellIdx);
     this.tableProps = this.wasm.getTableProperties(sec, ppi, ci);
+    this.gradientGeneration = this.wasm.documentGeneration;
     this.populateFields();
+    this.ordinaryInitial = this.ordinaryFormState();
   }
 
   protected createBody(): HTMLElement {
@@ -1184,21 +1192,14 @@ export class TableCellPropsDialog extends ModalDialog {
 
     frag.appendChild(fillSection);
 
-    // 그러데이션 (읽기 전용)
+    // New authoring is confined to a supported root table without zones.
     const gradSection = this.createSection('그러데이션');
-    gradSection.classList.add('disabled');
-    const gradRow = this.row();
-    gradRow.appendChild(this.label('유형'));
-    const gradSelect = document.createElement('select');
-    gradSelect.className = 'dialog-select';
-    gradSelect.disabled = true;
-    for (const text of ['선형', '방사형', '원뿔형', '사각형']) {
-      const opt = document.createElement('option');
-      opt.textContent = text;
-      gradSelect.appendChild(opt);
-    }
-    gradRow.appendChild(gradSelect);
-    gradSection.appendChild(gradRow);
+    this.bgGradient = new CellGradientControls({none: this.bgNoneRadio, solid: this.bgColorRadio,
+      color: this.bgColorPicker, patternColor: this.bgPatternColorPicker, patternType: this.bgPatternTypeSelect}, () => this.updateBgPreview());
+    gradSection.appendChild(this.bgGradient.element);
+    const note = document.createElement('p');
+    note.textContent = '표의 각 셀에 같은 그러데이션을 적용합니다.';
+    gradSection.appendChild(note);
     frag.appendChild(gradSection);
 
     // 그림 (읽기 전용)
@@ -1221,7 +1222,8 @@ export class TableCellPropsDialog extends ModalDialog {
   /** 배경 대상(셀/표) 전환 시 해당 속성으로 배경 상태 갱신 */
   private populateBgFromTarget(): void {
     const props = this.bgTarget === 'table' ? this.tableProps : this.cellProps;
-    if (props.fillType === 'solid' && props.fillColor) {
+    if (this.bgGradient) this.bgGradient.populate(props, this.canAuthorGradient());
+    else if (props.fillType === 'solid' && props.fillColor) {
       this.bgColorRadio.checked = true;
       this.bgColorPicker.value = props.fillColor;
       this.bgPatternColorPicker.value = props.patternColor ?? '#000000';
@@ -1234,6 +1236,8 @@ export class TableCellPropsDialog extends ModalDialog {
 
   /** 배경 미리보기 갱신 (무늬 패턴 포함) */
   private updateBgPreview(): void {
+    this.bgPreviewBox.textContent = this.bgGradient?.mode === 'preserve' ? '기존 배경 유지' : '';
+    if (this.bgGradient?.preview) {this.bgPreviewBox.style.background = this.bgGradient.preview; return;}
     if (!this.bgColorRadio.checked) {
       this.bgPreviewBox.style.background = DOC_PAPER_COLOR;
       return;
@@ -1353,8 +1357,44 @@ export class TableCellPropsDialog extends ModalDialog {
     }
   }
 
+  private canAuthorGradient(live = false): boolean {
+    if (!this.tableProps || this.mode !== 'table' || this.gradientGeneration !== this.wasm.documentGeneration) return false;
+    const {sec, ppi, ci} = this.tableCtx;
+    const properties = live ? this.wasm.getTableProperties(sec, ppi, ci) : this.tableProps;
+    return cellGradientAllowed(this.services, properties, {kind: 'table', target: this.tableCtx}, this.wasm.hasCellLinearGradientSupport());
+  }
+
+  /** Retain the native values behind untouched, rounded numeric controls when
+   * applying a gradient. Other explicit property edits keep the existing path. */
+  private ordinaryFormState(): {cell: Record<string, string>; table: Record<string, string>} {
+    const encode = (value: unknown) => JSON.stringify(value) ?? '';
+    const cell: Record<string, string> = {
+      width: encode([this.cellApplySizeCheck.checked, this.cellWidthInput.value]),
+      height: encode([this.cellApplySizeCheck.checked, this.cellHeightInput.value]),
+    };
+    const caption = this.captionPosBtns.find(button => button.classList.contains('active'));
+    const hasCaption = !!caption && caption.dataset.dir !== '-1';
+    const table: Record<string, string> = {
+      vertOffset: encode(this.vertOffsetInput.value), horzOffset: encode(this.horzOffsetInput.value),
+      cellSpacing: encode(this.borderCellSpacingInput?.value),
+      captionSpacing: encode([hasCaption, this.captionSpacingInput.value]),
+      captionWidth: encode([hasCaption, this.captionWidthInput.value]),
+    };
+    for (const side of ['left', 'right', 'top', 'bottom']) {
+      const suffix = side[0].toUpperCase() + side.slice(1);
+      cell[`padding${suffix}`] = encode([this.cellPaddingCheck.checked, this.cellPaddingInputs[side].value]);
+      table[`padding${suffix}`] = encode(this.tablePaddingInputs[side].value);
+      table[`outer${suffix}`] = encode(this.marginOuterInputs[side].value);
+    }
+    return {cell, table};
+  }
+
   protected onConfirm(): void | boolean {
     const { sec, ppi, ci } = this.tableCtx;
+    let background: Partial<TableProperties> | undefined;
+    try {background = this.bgGradient?.patch(this.canAuthorGradient(true));}
+    catch {showToast({message: '이 표에서는 선형 그러데이션을 적용할 수 없습니다.'}); return false;}
+    const gradient = background?.fillType === 'gradient' ? background.gradient : undefined;
 
     // Check before either cell or table edits enter history. The displayed
     // boundary can round beyond i16, so HTML min/max alone are insufficient.
@@ -1430,7 +1470,8 @@ export class TableCellPropsDialog extends ModalDialog {
       newCellProps.borderBottom = this.borderEdits[3];
     }
     if (this.mode === 'table' && this.bgTarget === 'cell' && this.bgColorRadio) {
-      if (this.bgColorRadio.checked) {
+      if (background) {if (!gradient) Object.assign(newCellProps, background);}
+      else if (this.bgColorRadio.checked) {
         newCellProps.fillType = 'solid';
         newCellProps.fillColor = this.bgColorPicker.value;
         newCellProps.patternColor = this.bgPatternColorPicker.value;
@@ -1488,7 +1529,8 @@ export class TableCellPropsDialog extends ModalDialog {
       newTableProps.borderBottom = this.borderEdits[3];
     }
     if (this.mode === 'table' && this.bgTarget === 'table' && this.bgColorRadio) {
-      if (this.bgColorRadio.checked) {
+      if (background) {if (!gradient) Object.assign(newTableProps, background);}
+      else if (this.bgColorRadio.checked) {
         newTableProps.fillType = 'solid';
         newTableProps.fillColor = this.bgColorPicker.value;
         newTableProps.patternColor = this.bgPatternColorPicker.value;
@@ -1519,11 +1561,26 @@ export class TableCellPropsDialog extends ModalDialog {
     };
     pruneUnchanged(newCellProps, this.cellProps as unknown as Record<string, unknown>);
     pruneUnchanged(newTableProps, this.tableProps as unknown as Record<string, unknown>);
-    if (!Object.keys(newCellProps).length && !Object.keys(newTableProps).length) return;
+    if (this.ordinaryInitial && (gradient || this.tableProps.fillType === 'gradient'
+      || this.tableProps.fillType === 'image' || this.bgGradient?.mode === 'preserve')) {
+      const current = this.ordinaryFormState();
+      for (const [patch, initial, now] of [[newCellProps, this.ordinaryInitial.cell, current.cell],
+        [newTableProps, this.ordinaryInitial.table, current.table]] as const) {
+        for (const key of Object.keys(patch)) if (key in initial && initial[key] === now[key]) delete patch[key];
+      }
+    }
+    if (!gradient && !Object.keys(newCellProps).length && !Object.keys(newTableProps).length) return;
     const applyProps = () => {
       if (Object.keys(newCellProps).length) this.wasm.setCellProperties(sec, ppi, ci, this.cellIdx, newCellProps as Partial<CellProperties>);
       if (Object.keys(newTableProps).length) this.wasm.setTableProperties(sec, ppi, ci, newTableProps as Partial<TableProperties>);
     };
+    if (gradient) {
+      const apply = () => runCellGradientTransaction(this.wasm, applyProps,
+        () => this.wasm.setTableLinearGradient(sec, ppi, ci, gradient));
+      return applyThroughRouter({services: this.services, label: 'TableLinearGradient', operationType: 'cellLinearGradient',
+        operation: input => {apply(); return input.getCursorPosition();},
+        fallback: () => {apply(); this.eventBus.emit('document-changed');}});
+    }
     // 표/셀 속성 변경도 undo 대상이다 — 편집 라우터를 통과시켜 스냅샷으로
     // 기록한다 (#1320 계약, picture-props-dialog(#2027)와 동일 패턴).
     // services 미주입 환경에서만 직접 적용 fallback.
