@@ -4260,6 +4260,8 @@ fn parse_xy(e: &quick_xml::events::BytesStart, p: &mut crate::model::Point) {
 }
 
 fn parse_shape_shadow_attr(e: &quick_xml::events::BytesStart) -> (u32, u32, i32, i32, u8) {
+    let canonical_type1 = e.attributes().flatten().any(|attr|
+        attr.key.as_ref() == "type" && attr_str(&attr) == "PARELLEL_LEFTTOP");
     let mut shadow_type = 0_u32;
     let mut shadow_color = 0_u32;
     let mut shadow_offset_x = 0_i32;
@@ -4271,7 +4273,7 @@ fn parse_shape_shadow_attr(e: &quick_xml::events::BytesStart) -> (u32, u32, i32,
             b"type" => {
                 shadow_type = match attr_str(&attr).as_str() {
                     "NONE" => 0,
-                    "LEFT_TOP" => 1,
+                    "LEFT_TOP" | "PARELLEL_LEFTTOP" => 1,
                     "RIGHT_TOP" => 2,
                     "LEFT_BOTTOM" => 3,
                     "RIGHT_BOTTOM" => 4,
@@ -4288,7 +4290,11 @@ fn parse_shape_shadow_attr(e: &quick_xml::events::BytesStart) -> (u32, u32, i32,
                     .parse::<f64>()
                     .map(|value| {
                         if value <= 1.0 {
-                            (value.clamp(0.0, 1.0) * 255.0) as u8
+                            let scaled = value.clamp(0.0, 1.0) * 255.0;
+                            // Invert canonical type1 alpha/255 without a lower
+                            // byte caused by floating-point truncation. Legacy
+                            // LEFT_TOP values (including literal1) are unchanged.
+                            if canonical_type1 { scaled.round() as u8 } else { scaled as u8 }
                         } else {
                             value.clamp(0.0, 255.0) as u8
                         }

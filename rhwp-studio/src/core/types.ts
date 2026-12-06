@@ -619,6 +619,13 @@ export interface ObjectRef {
 
 /** WASM getShapeProperties() 반환 타입 */
 export interface ShapeProperties {
+  /** Absent on older engines; only the ordinary supported root rectangle advertises this. */
+  shadowTransparencySupported?: boolean;
+  shadowType?: number;
+  shadowColor?: number;
+  shadowOffsetX?: number;
+  shadowOffsetY?: number;
+  shadowAlpha?: number;
   width: number;
   height: number;
   treatAsChar: boolean;

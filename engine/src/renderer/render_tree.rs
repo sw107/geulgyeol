@@ -1098,6 +1098,10 @@ const LINE_AXIS_EPSILON_PX: f64 = 0.01;
 /// 사각형 노드
 #[derive(Debug, Clone, Serialize)]
 pub struct RectangleNode {
+    /// Explicit authority for the narrow ordinary body rectangle SVG shadow.
+    /// Other rectangle consumers retain their existing rendering contract.
+    #[serde(skip)]
+    pub render_translated_shadow: bool,
     /// Picture ROUND end caps only; absent keeps ordinary drawing defaults.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub picture_round_caps: Option<bool>,
@@ -1136,6 +1140,7 @@ impl RectangleNode {
         gradient: Option<Box<GradientFillInfo>>,
     ) -> Self {
         Self {
+            render_translated_shadow: false,
             picture_round_caps: None,
             picture_stroke_dash: None,
             corner_radius,

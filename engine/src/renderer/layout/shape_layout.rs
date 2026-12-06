@@ -1398,6 +1398,12 @@ impl LayoutEngine {
                 let mut node = RenderNode::new(
                     node_id,
                     RenderNodeType::Rectangle(RectangleNode {
+                        render_translated_shadow: shape.supports_shadow_transparency()
+                            && matches!(parent.node_type, RenderNodeType::Column(_))
+                            && table_cell_ref.is_none() && parent_cell_path.is_empty()
+                            && !matrix_positioned && inherited_group_origin.is_none()
+                            && para_index < usize::MAX - 1024
+                            && para_index < self.endnote_para_base.get(),
                         section_index: Some(section_index),
                         para_index: Some(para_index),
                         control_index: Some(control_index),
