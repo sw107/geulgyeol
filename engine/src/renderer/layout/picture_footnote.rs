@@ -711,6 +711,10 @@ impl LayoutEngine {
                 section_index: Some(section_index),
                 para_index: Some(para_index),
                 control_index: Some(control_index),
+                glow: picture.effects.glow.as_ref().filter(|_|picture.glow_authoring_supported()).map(|g|PictureGlowStyle {
+                    color:g.color,opacity:1.0-g.alpha as f64,
+                    sigma:hwpunit_to_px(g.radius as i32,self.dpi)/3.0,
+                }),
                 crop,
                 original_size_hu,
                 effect: picture.image_attr.effect,

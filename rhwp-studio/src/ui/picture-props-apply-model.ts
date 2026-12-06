@@ -1,5 +1,6 @@
 import type { CellPathLike, PictureProperties, ShapeProperties } from '@/core/types';
 import { hexToColorRef } from './color-ref.ts';
+import { buildPictureGlowPatch, type PictureGlowForm } from './picture-glow-model.ts';
 
 export type PicturePropsObjectType = 'image' | 'shape' | 'line' | 'group' | 'ole';
 
@@ -71,6 +72,7 @@ interface RawBoxValues {
 }
 
 export interface PicturePropsApplyForm {
+  glow?: PictureGlowForm;
   common: {
     sizeProtect: boolean;
     width: string;
@@ -287,6 +289,24 @@ function appendCaption(
   addAlways(patch, 'captionIncludeMargin', form.includeMargin);
 }
 
+// A glow-only edit must not recreate/restyle an unchanged caption or quantize its HU values.
+function appendChangedImageCaption(patch: PicturePropsPatch, props: PictureProperties, form: PicturePropsApplyForm['caption']): void {
+  if (!form.present) return;
+  const enabled = form.activeIndex >= 0 && form.activeIndex !== 4;
+  if (!enabled) { addChanged(patch, 'hasCaption', false, Boolean(props.hasCaption)); return; }
+  const caption = captionFromGrid(form.activeIndex);
+  const samePosition = props.hasCaption && caption.direction === props.captionDirection
+    && (caption.direction === 'Top' || caption.direction === 'Bottom' || caption.vertAlign === props.captionVertAlign);
+  if (!samePosition) {
+    patch.captionDirection = caption.direction;
+    patch.captionVertAlign = caption.vertAlign;
+  }
+  addChangedMm(patch, 'captionWidth', form.size, props.captionWidth ?? 0);
+  addChangedMm(patch, 'captionSpacing', form.gap, props.captionSpacing ?? 0);
+  addChanged(patch, 'captionIncludeMargin', form.includeMargin, Boolean(props.captionIncludeMargin));
+  if (!props.hasCaption || Object.keys(patch).some(k => k.startsWith('caption'))) patch.hasCaption = true;
+}
+
 function appendBorder(
   patch: PicturePropsPatch,
   props: Pick<PictureProperties, 'borderColor' | 'borderWidth'> | ShapeProperties,
@@ -499,7 +519,8 @@ function appendImagePatch(
 ): void {
   appendTransform(patch, props, form.transform);
   appendOuterMargin(patch, props, form.outerMargin);
-  appendCaption(patch, form.caption);
+  appendChangedImageCaption(patch, props, form.caption);
+  if (form.glow) Object.assign(patch, buildPictureGlowPatch(props, form.glow));
   appendBorder(patch, props, form.line);
   appendImageScale(patch, props, form);
   appendImageBox(

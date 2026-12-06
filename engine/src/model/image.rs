@@ -57,6 +57,14 @@ pub struct Picture {
 }
 
 impl Picture {
+    pub fn glow_authoring_supported(&self) -> bool {
+        !self.common.treat_as_char && self.shape_attr.rotation_angle.rem_euclid(360)==0
+            && self.image_attr.external_path.is_none() && self.image_attr.bin_data_id>0
+            && self.effects.shadow.is_none() && !self.effects.unsupported
+            && super::picture_glow::known_hwp_effects(&self.raw_picture_extra)
+            && self.effects.glow.as_ref().is_none_or(|g|g.authorable())
+    }
+
     /// 그림 자르기 좌표가 기준으로 삼는 전체 이미지 좌표 범위.
     ///
     /// HWPX `imgClip`은 디코딩된 비트맵 픽셀과 항상 75 HU/px 관계가 아니며,
@@ -99,6 +107,10 @@ pub struct ImageAttr {
 #[derive(Debug, Clone, Default, serde::Serialize)]
 pub struct PictureEffects {
     pub shadow: Option<PictureShadow>,
+    pub glow: Option<super::picture_glow::PictureGlow>,
+    pub unsupported: bool,
+    /// Original HWPX subtree, preserved until an explicit supported effect edit.
+    pub raw_xml: Option<String>,
 }
 
 /// HWPX 그림 그림자 효과 (`hp:shadow`).

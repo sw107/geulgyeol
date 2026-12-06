@@ -43,8 +43,71 @@ use super::utils::{
 };
 use super::HwpxError;
 
+/// Make retained effects independent of namespaces declared on an ancestor.
+/// One forward scan per section/master page; only effects start tags may change.
+fn self_contained_picture_effects(xml: &str) -> Result<String, HwpxError> {
+    use std::collections::BTreeMap;
+    let mut reader = Reader::from_str(xml);
+    let mut scopes: Vec<BTreeMap<String, String>> = vec![BTreeMap::new()];
+    let mut out = String::new();
+    let mut copied = 0;
+    loop {
+        let before = reader.buffer_position() as usize;
+        let event = reader.read_event();
+        let empty = matches!(&event, Ok(Event::Empty(_)));
+        match event {
+            Ok(Event::Start(start)) | Ok(Event::Empty(start)) => {
+                let mut scope = scopes.last().unwrap().clone();
+                let mut local = BTreeMap::new();
+                for attr in start.attributes().flatten() {
+                    let key = attr.key.as_ref();
+                    if key == "xmlns" || key.starts_with("xmlns:") {
+                        let prefix = key.strip_prefix("xmlns:").unwrap_or("").to_string();
+                        let value = attr_str(&attr);
+                        scope.insert(prefix.clone(), value.clone());
+                        local.insert(prefix, value);
+                    }
+                }
+                if local_name(start.name().as_ref()) == b"effects" {
+                    let after = reader.buffer_position() as usize;
+                    let inner = if empty { String::new() } else {
+                        reader.read_text(start.name()).map_err(|e| HwpxError::XmlError(format!("effects namespaces: {e}")))?.as_ref().to_string()
+                    };
+                    let raw = format!("<{}>{}", start.as_ref(), inner);
+                    let mut additions = String::new();
+                    for (prefix, value) in &scope {
+                        if local.contains_key(prefix) { continue; }
+                        // These exact bindings are emitted by our section serializer.
+                        if (prefix == "hp" && value == "http://www.hancom.co.kr/hwpml/2011/paragraph")
+                            || (prefix == "hc" && value == "http://www.hancom.co.kr/hwpml/2011/core") { continue; }
+                        if prefix.is_empty() || raw.contains(&format!("<{prefix}:")) || raw.contains(&format!(" {prefix}:")) {
+                            let key = if prefix.is_empty() { "xmlns".into() } else { format!("xmlns:{prefix}") };
+                            // attr_str unescapes; re-escape the value when materializing it.
+                            additions.push_str(&format!(" {key}=\"{}\"", quick_xml::escape::escape(value)));
+                        }
+                    }
+                    if !additions.is_empty() {
+                        out.push_str(&xml[copied..before]);
+                        out.push('<');out.push_str(start.as_ref());out.push_str(&additions);out.push_str(if empty { "/>" } else { ">" });
+                        copied = after;
+                    }
+                    // read_text consumed the effects end; the parent scope is unchanged.
+                } else if !empty { scopes.push(scope); }
+            }
+            Ok(Event::End(_)) => { if scopes.len() > 1 { scopes.pop(); } }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(HwpxError::XmlError(format!("effects namespaces: {e}"))),
+            _ => {},
+        }
+    }
+    out.push_str(&xml[copied..]);
+    Ok(out)
+}
+
 /// section*.xml을 파싱하여 Section 모델로 변환한다.
 pub fn parse_hwpx_section(xml: &str) -> Result<Section, HwpxError> {
+    let effect_namespaces = self_contained_picture_effects(xml)?;
+    let xml = effect_namespaces.as_str();
     let mut section = Section::default();
     let mut reader = Reader::from_str(xml);
     let mut buf = Vec::new();
@@ -167,6 +230,8 @@ fn push_master_page_id_ref(e: &quick_xml::events::BytesStart, refs: &mut Vec<Str
 
 /// masterpage*.xml을 파싱하여 기존 HWP 바탕쪽 모델로 변환한다.
 pub fn parse_hwpx_master_page(xml: &str) -> Result<MasterPage, HwpxError> {
+    let effect_namespaces = self_contained_picture_effects(xml)?;
+    let xml = effect_namespaces.as_str();
     let mut master_page = MasterPage::default();
     let mut reader = Reader::from_str(xml);
     let mut buf = Vec::new();
@@ -2908,7 +2973,14 @@ fn parse_picture(
                 common.description = read_dutmal_text(reader, b"shapeComment")?;
             }
             Ok(Event::Start(ref ce)) if local_name(ce.name().as_ref()) == b"effects" => {
-                effects = parse_picture_effects(reader)?;
+                effects = parse_picture_effects(ce, reader)?;
+            }
+            Ok(Event::Empty(ref ce)) if local_name(ce.name().as_ref()) == b"effects" => {
+                let raw = format!("<{}/>", ce.as_ref());
+                effects = PictureEffects { raw_xml: Some(raw.clone()),
+                    unsupported: !known_picture_effect_namespaces(&raw) || ce.attributes().flatten().any(|a| {
+                        let key=a.key.as_ref();key!="xmlns" && !key.starts_with("xmlns:")
+                    }), ..Default::default() };
             }
             // 그림 캡션 (#1403) — 미적재 시 roundtrip 에서 캡션 subList 소실
             Ok(Event::Start(ref ce)) if local_name(ce.name().as_ref()) == b"caption" => {
@@ -3240,18 +3312,54 @@ fn parse_picture(
     Ok(Control::Picture(Box::new(pic)))
 }
 
-fn parse_picture_effects(reader: &mut Reader<&[u8]>) -> Result<PictureEffects, HwpxError> {
-    let mut effects = PictureEffects::default();
+// Namespace declarations are syntax, not unknown effect attributes. Resolve
+// names against captured bindings so a vendor's same local name stays read-only.
+fn known_picture_effect_namespaces(raw: &str) -> bool {
+    let wrapped = format!("<root xmlns:hp=\"http://www.hancom.co.kr/hwpml/2011/paragraph\" xmlns:hc=\"http://www.hancom.co.kr/hwpml/2011/core\">{raw}</root>");
+    let mut reader = quick_xml::NsReader::from_str(&wrapped);
+    loop {
+        match reader.read_resolved_event() {
+            Ok((namespace, Event::Start(e) | Event::Empty(e))) => {
+                if matches!(local_name(e.name().as_ref()), b"effects" | b"glow" | b"effectsColor" | b"rgb") {
+                    if !matches!(namespace, quick_xml::name::ResolveResult::Bound(ref ns)
+                        if ns.as_ref()=="http://www.hancom.co.kr/hwpml/2011/paragraph") { return false; }
+                }
+            }
+            Ok((_, Event::Eof)) => return true,
+            Err(_) => return false,
+            _ => {},
+        }
+    }
+}
+
+fn parse_picture_effects(start: &quick_xml::events::BytesStart<'_>, source: &mut Reader<&[u8]>) -> Result<PictureEffects, HwpxError> {
+    let name = start.name();
+    let inner = source.read_text(name).map_err(|e| HwpxError::XmlError(format!("effects: {e}")))?;
+    let raw = format!("<{}>{}</{}>", start.as_ref(), inner.as_ref(), name.as_ref());
+    let mut parser = Reader::from_str(&raw);
+    parser.config_mut().trim_text(true);
+    let reader = &mut parser;
+    let _ = reader.read_event(); // outer effects start
+    let mut effects = PictureEffects { raw_xml: Some(raw.clone()),
+        unsupported: !known_picture_effect_namespaces(&raw) || start.attributes().flatten().any(|a| {
+            let key=a.key.as_ref();key!="xmlns" && !key.starts_with("xmlns:")
+        }), ..Default::default() };
     let mut buf = Vec::new();
 
     loop {
         match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) if local_name(e.name().as_ref()) == b"glow" => {
+                effects.unsupported |= effects.glow.is_some();
+                effects.glow = parse_picture_glow(e,reader)?;
+                effects.unsupported |= effects.glow.is_none();
+            }
             Ok(Event::Start(ref e)) if local_name(e.name().as_ref()) == b"shadow" => {
                 effects.shadow = Some(parse_picture_shadow(e, reader)?);
             }
             Ok(Event::Empty(ref e)) if local_name(e.name().as_ref()) == b"shadow" => {
                 effects.shadow = Some(parse_picture_shadow_attrs(e));
             }
+            Ok(Event::Start(_)) | Ok(Event::Empty(_)) => effects.unsupported=true,
             Ok(Event::End(ref e)) if local_name(e.name().as_ref()) == b"effects" => break,
             Ok(Event::Eof) => break,
             Err(e) => return Err(HwpxError::XmlError(format!("effects: {}", e))),
@@ -3261,6 +3369,56 @@ fn parse_picture_effects(reader: &mut Reader<&[u8]>) -> Result<PictureEffects, H
     }
 
     Ok(effects)
+}
+
+fn parse_picture_glow(
+    e:&quick_xml::events::BytesStart<'_>, reader:&mut Reader<&[u8]>,
+) -> Result<Option<crate::model::picture_glow::PictureGlow>,HwpxError> {
+    let mut alpha=None;let mut radius=None;let mut rgb=None;let mut unsupported=false;let mut colors=0;
+    for attr in e.attributes().flatten() {
+        if attr.key.as_ref()=="xmlns" || attr.key.as_ref().starts_with("xmlns:") {continue;}
+        match attr.key.as_ref().as_bytes() {
+            b"alpha"=>alpha=attr_str(&attr).parse::<f32>().ok(),
+            b"radius"=>radius=attr_str(&attr).parse::<f32>().ok(),_=>unsupported=true,
+        }
+    }
+    let mut buf=Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(ref e)) if local_name(e.name().as_ref())==b"effectsColor" => {
+                colors+=1;
+                let color=parse_effect_color_attrs(e);
+                unsupported |= colors!=1 || color.color_type.as_deref()!=Some("RGB");
+                for a in e.attributes().flatten() {
+                    if a.key.as_ref()=="xmlns" || a.key.as_ref().starts_with("xmlns:") {continue;}
+                    match a.key.as_ref().as_bytes() {
+                        b"type" => {},
+                        b"schemeIdx"|b"systemIdx"|b"presetIdx" => unsupported |= attr_str(&a)!="-1",
+                        _=>unsupported=true,
+                    }
+                }
+            }
+            Ok(Event::Empty(ref e)) if local_name(e.name().as_ref())==b"rgb" => {
+                unsupported |= rgb.is_some() || colors!=1;
+                let mut channels=[None;3];
+                for a in e.attributes().flatten() {
+                    if a.key.as_ref()=="xmlns" || a.key.as_ref().starts_with("xmlns:") {continue;}
+                    let i=match a.key.as_ref().as_bytes(){b"r"=>0,b"g"=>1,b"b"=>2,_=>{unsupported=true;continue;}};
+                    channels[i]=attr_str(&a).parse::<u32>().ok().filter(|n|*n<=255);
+                }
+                if let [Some(r),Some(g),Some(b)]=channels {rgb=Some((r<<16)|(g<<8)|b);}
+            }
+            Ok(Event::End(ref e)) if local_name(e.name().as_ref())==b"glow" =>break,
+            Ok(Event::Start(_)) | Ok(Event::Empty(_)) =>unsupported=true,
+            Ok(Event::Eof)=>break,
+            Err(e)=>return Err(HwpxError::XmlError(format!("glow:{e}"))),_=>{},
+        }
+        buf.clear();
+    }
+    Ok(match (alpha,radius,rgb,unsupported) {
+        (Some(alpha),Some(radius),Some(color),false)=>Some(crate::model::picture_glow::PictureGlow{alpha,radius,color}),
+        _=>None,
+    })
 }
 
 fn parse_picture_shadow(

@@ -1770,6 +1770,18 @@ impl SvgRenderer {
                 (std::borrow::Cow::Borrowed(data), mime_type, false)
             };
 
+        let glow_filter = img.glow.as_ref().filter(|g|g.opacity>0.0 && g.sigma>0.0).map(|g| {
+            let id=format!("rhwp-glow-{}",self.next_clip_id());
+            let pad=g.sigma*3.0;
+            self.defs.push(format!(concat!(
+                "<filter id=\"{}\" filterUnits=\"userSpaceOnUse\" x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\">",
+                "<feGaussianBlur in=\"SourceAlpha\" stdDeviation=\"{}\" result=\"blur\"/>",
+                "<feFlood flood-color=\"#{:06x}\" flood-opacity=\"{}\" result=\"color\"/>",
+                "<feComposite in=\"color\" in2=\"blur\" operator=\"in\" result=\"glow\"/>",
+                "<feMerge><feMergeNode in=\"glow\"/><feMergeNode in=\"SourceGraphic\"/></feMerge></filter>\n"),
+                id,bbox.x-pad,bbox.y-pad,bbox.width+2.0*pad,bbox.height+2.0*pad,g.sigma,g.color,g.opacity));
+            self.output.push_str(&format!("<g filter=\"url(#{id})\">\n"));id
+        });
         // 그림 효과(그레이스케일/흑백) → SVG 필터 래핑
         let effect_filter_id = if baked_watermark || preserve_color_watermark {
             None
@@ -1929,6 +1941,7 @@ impl SvgRenderer {
         if effect_filter_id.is_some() {
             self.output.push_str("</g>\n");
         }
+        if glow_filter.is_some() {self.output.push_str("</g>\n");}
     }
 
     /// 그림 효과(ImageEffect)에 해당하는 SVG 필터를 defs에 보장하고 ID를 반환한다.

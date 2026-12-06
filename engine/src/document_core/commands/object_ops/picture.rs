@@ -466,7 +466,8 @@ impl DocumentCore {
                 "\"borderColor\":{},\"borderWidth\":{},",
                 // 캡션
                 "\"hasCaption\":{},\"captionDirection\":\"{}\",\"captionVertAlign\":\"{}\",",
-                "\"captionWidth\":{},\"captionSpacing\":{},\"captionMaxWidth\":{},\"captionIncludeMargin\":{}{}}}"
+                "\"captionWidth\":{},\"captionSpacing\":{},\"captionMaxWidth\":{},\"captionIncludeMargin\":{},",
+                "\"pictureGlowSupported\":{},\"glow\":{}{}}}"
             ),
             c.width, c.height, c.treat_as_char,
             vert_rel, vert_align,
@@ -507,6 +508,8 @@ impl DocumentCore {
             pic.caption.as_ref().map_or(0i16, |cap| cap.spacing),
             pic.caption.as_ref().map_or(0u32, |cap| cap.max_width),
             pic.caption.as_ref().map_or(false, |cap| cap.include_margin),
+            pic.glow_authoring_supported(),
+            pic.effects.glow.as_ref().map_or(serde_json::Value::Null, |g|g.api_value()),
             external_path_field,
         ))
     }
@@ -518,6 +521,35 @@ impl DocumentCore {
         control_idx: usize,
         props_json: &str,
     ) -> Result<String, HwpError> {
+        let glow_patch = crate::model::picture_glow::parse_glow_patch(props_json)
+            .map_err(HwpError::RenderError)?;
+        // Legacy property helpers scan flat JSON keys. Keep nested glow values out
+        // of that parser (notably glow.transparency versus picture transparency).
+        let flat_props = if glow_patch.is_some() {
+            let mut value: serde_json::Value = serde_json::from_str(props_json)
+                .map_err(|e| HwpError::RenderError(e.to_string()))?;
+            value.as_object_mut().unwrap().remove("glow");
+            Some(value.to_string())
+        } else { None };
+        let props_json = flat_props.as_deref().unwrap_or(props_json);
+        {
+            let root = self.document.sections.get(section_idx)
+                .and_then(|s|s.paragraphs.get(parent_para_idx))
+                .and_then(|p|p.controls.get(control_idx));
+            if let Some(Control::Picture(pic)) = root {
+                let mut preview = (**pic).clone();
+                Self::apply_picture_props_inner(&mut preview, props_json);
+                if let Some(glow) = &glow_patch { preview.effects.glow = glow.clone(); }
+                if glow_patch.is_some() && (!pic.glow_authoring_supported() || (preview.effects.glow.is_some() && !preview.glow_authoring_supported())) {
+                    return Err(HwpError::RenderError("이 그림의 네온 효과는 편집할 수 없습니다.".into()));
+                }
+                if pic.effects.glow.is_some() && pic.glow_authoring_supported() && preview.effects.glow.is_some() && !preview.glow_authoring_supported() {
+                    return Err(HwpError::RenderError("회전하거나 글자처럼 배치하기 전에 네온 효과를 해제해 주세요.".into()));
+                }
+            } else if glow_patch.is_some() {
+                return Err(HwpError::RenderError("일반 본문 그림 네온만 편집할 수 있습니다.".into()));
+            }
+        }
         // JSON 파싱 (serde_json 사용 대신 수동 파싱 — 기존 패턴)
         // [Task #825] 픽쳐 속성 mutation 은 helper 로 분리 (머리말/꼬리말 path 와 공유).
         // [Issue #6204] 개체의 **배제 밴드 기하**를 변경 전에 찍어 둔다. 위치·크기가
@@ -540,6 +572,7 @@ impl DocumentCore {
             let was_tac = pic.common.treat_as_char;
             let had_caption = pic.caption.is_some();
             let caption_created = Self::apply_picture_props_inner(pic, props_json);
+            if let Some(glow) = glow_patch {pic.effects.glow=glow;pic.effects.raw_xml=None;}
             let now_tac = pic.common.treat_as_char;
             // tac 토글이 enum 에만 반영되고 packed attr 이 낡으면 직렬화가 옛 앵커를
             // 되살린다 — 여기서 즉시 동기화 (migrate 경로는 rel_to 갱신 후 재동기화).

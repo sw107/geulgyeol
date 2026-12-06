@@ -1262,14 +1262,14 @@ fn serialize_picture_data(pic: &Picture) -> Vec<u8> {
     w.write_u16(pic.image_attr.bin_data_id).unwrap();
 
     // 원본 추가 바이트 복원 (라운드트립 보존)
-    if !pic.raw_picture_extra.is_empty() {
-        w.write_bytes(&picture_raw_extra_with_transparency(pic))
-            .unwrap();
+    let extra = if !pic.raw_picture_extra.is_empty() {
+        picture_raw_extra_with_transparency(pic)
     } else {
+        let mut extra = Vec::new();
         // border_opacity(1) + instance_id(4) + image_effect(4) = 9바이트
-        w.write_u8(pic.border_opacity).unwrap();
-        w.write_u32(pic.instance_id).unwrap();
-        w.write_u32(0).unwrap(); // image_effect_extra
+        extra.push(pic.border_opacity);
+        extra.extend_from_slice(&pic.instance_id.to_le_bytes());
+        extra.extend_from_slice(&0u32.to_le_bytes()); // image_effect_extra
                                  // 원본 이미지 크기(HWPUNIT) + 플래그(1): 한컴 호환 추가 9바이트
                                  // [#1929] IR img_dim(HWPX hp:imgDim 대응)이 있으면 우선 기록 —
                                  // 종전 crop 폴백만으로는 HWPX→HWP5 왕복에서 imgDim 소실.
@@ -1278,11 +1278,13 @@ fn serialize_picture_data(pic: &Picture) -> Vec<u8> {
         } else {
             (pic.crop.right as u32, pic.crop.bottom as u32)
         };
-        w.write_u32(dim_w).unwrap(); // original width
-        w.write_u32(dim_h).unwrap(); // original height
-        w.write_u8(pic.image_attr.transparency_alpha_byte())
-            .unwrap();
-    }
+        extra.extend_from_slice(&dim_w.to_le_bytes());
+        extra.extend_from_slice(&dim_h.to_le_bytes());
+        extra.push(pic.image_attr.transparency_alpha_byte());
+        extra
+    };
+    let extra = crate::model::picture_glow::encode_hwp_glow(&extra,pic.effects.glow.as_ref()).unwrap_or(extra);
+    w.write_bytes(&extra).unwrap();
 
     w.into_bytes()
 }

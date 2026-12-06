@@ -745,6 +745,8 @@ export interface PictureProperties {
   captionSpacing: number;
   captionMaxWidth: number;
   captionIncludeMargin: boolean;
+  pictureGlowSupported?: boolean;
+  glow?: {color:string;transparency:number;radius:number} | null;
   /** [Task #741 후속] 외부 file path (HWP3 외부 그림). 부재 시 문서 포함 그림. */
   externalPath?: string;
 }
@@ -1330,6 +1332,7 @@ export interface LayerImageOp {
   brightness?: number;
   contrast?: number;
   opacity?: number;
+  glow?: {color:string;opacity:number;sigma:number};
   bakedWatermark?: boolean;
   wrap?: 'behindText' | 'inFrontOfText' | string;
   transform?: LayerPathTransform;
