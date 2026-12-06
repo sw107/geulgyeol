@@ -3280,19 +3280,28 @@ impl DocumentCore {
                             color_ref_to_css(solid.pattern_color),
                             solid.pattern_type,
                         ),
+                        (FillType::Gradient, _) => {
+                            ("gradient", "#ffffff".to_string(), "#000000".to_string(), 0)
+                        }
+                        (FillType::Image, _) => {
+                            ("image", "#ffffff".to_string(), "#000000".to_string(), 0)
+                        }
                         _ => ("none", "#ffffff".to_string(), "#000000".to_string(), 0),
                     };
                 border_json = format!(
                     "{},\"fillType\":\"{}\",\"fillColor\":\"{}\",\"patternColor\":\"{}\",\"patternType\":{}",
                     borders, fill_type, fill_color, pattern_color, pattern_type
                 );
+                if let Some(gradient) = super::page_gradient::query(&bf.fill) {
+                    border_json.push_str(&format!(",\"gradient\":{}", gradient));
+                }
             }
         }
 
         Ok(format!(
             "{{\"attr\":{},\"basis\":\"{}\",\"spacingLeft\":{},\"spacingRight\":{},\"spacingTop\":{},\"spacingBottom\":{},\
             \"borderFillId\":{},\"headerInside\":{},\"footerInside\":{},\"fillArea\":\"{}\",\
-            \"hideBorder\":{},\"hideFill\":{},{} }}",
+            \"hideBorder\":{},\"hideFill\":{},\"supportsLinearGradient\":true,{} }}",
             pbf.attr,
             basis,
             pbf.spacing_left,
@@ -3318,7 +3327,65 @@ impl DocumentCore {
         use crate::document_core::helpers::{json_bool, json_i16, json_str, json_u32};
         use crate::model::page::{PageBorderBasis, PageBorderUiBasis};
 
-        let border_fill_id = self.create_border_fill_from_json(json);
+        // Validate the new page-only fill before allocating/changing any state.
+        // Shared table/cell/paragraph fill parsing remains unchanged.
+        let gradient = super::page_gradient::from_request(json)?;
+        if section_idx >= self.document.sections.len() {
+            return Err(HwpError::RenderError(format!(
+                "구역 {} 범위 초과",
+                section_idx
+            )));
+        }
+        let desired_fill = gradient
+            .as_ref()
+            .map(|gradient| crate::model::style::Fill {
+                fill_type: crate::model::style::FillType::Gradient,
+                gradient: Some(gradient.clone()),
+                ..Default::default()
+            })
+            .or_else(|| {
+                if json_str(json, "fillType").is_some() {
+                    return None;
+                }
+                json_u32(json, "borderFillId")
+                    .filter(|id| *id > 0)
+                    .and_then(|id| self.document.doc_info.border_fills.get(id as usize - 1))
+                    .map(|border| border.fill.clone())
+            });
+        let base_id = if gradient.is_some() {
+            let mut value: serde_json::Value = serde_json::from_str(json).unwrap();
+            value.as_object_mut().unwrap().remove("fillType");
+            self.create_border_fill_from_json(&value.to_string())
+        } else {
+            self.create_border_fill_from_json(json)
+        };
+        let border_fill_id = if let Some(fill) = desired_fill {
+            let mut border = self.document.doc_info.border_fills[base_id as usize - 1].clone();
+            border.raw_data = None;
+            border.fill = fill;
+            // The shared legacy equality helper ignores gradient stops. Compare
+            // the complete serialized brush here so two page gradients differ.
+            let existing = self
+                .document
+                .doc_info
+                .border_fills
+                .iter()
+                .position(|candidate| {
+                    crate::document_core::helpers::border_fills_equal(candidate, &border)
+                        && serde_json::to_value(&candidate.fill).unwrap()
+                            == serde_json::to_value(&border.fill).unwrap()
+                });
+            if let Some(index) = existing {
+                (index + 1) as u16
+            } else {
+                self.document.doc_info.border_fills.push(border);
+                self.document.doc_info.raw_stream_dirty = true;
+                self.rebuild_resolved_styles();
+                self.document.doc_info.border_fills.len() as u16
+            }
+        } else {
+            base_id
+        };
         let section = self
             .document
             .sections
@@ -8313,6 +8380,181 @@ mod tests {
     use super::*;
     use crate::model::bin_data::BinDataContent;
     use crate::renderer::render_tree::RenderNodeType;
+
+    fn page_gradient_fixture() -> DocumentCore {
+        let mut core = DocumentCore::new_empty();
+        core.create_blank_document_native().unwrap();
+        core
+    }
+
+    fn page_gradient_model(core: &DocumentCore) -> serde_json::Value {
+        let id = core.document.sections[0]
+            .section_def
+            .page_border_fill
+            .border_fill_id;
+        serde_json::to_value(&core.document.doc_info.border_fills[id as usize - 1].fill).unwrap()
+    }
+
+    #[test]
+    fn page_gradient_existing_model_preserves_svg_and_both_formats() {
+        use crate::model::style::{Fill, FillType, GradientFill};
+        let mut core = page_gradient_fixture();
+        let id = core.document.sections[0]
+            .section_def
+            .page_border_fill
+            .border_fill_id;
+        let mut border = core.document.doc_info.border_fills[id as usize - 1].clone();
+        border.raw_data = None;
+        border.fill = Fill {
+            fill_type: FillType::Gradient,
+            gradient: Some(GradientFill {
+                gradient_type: 1,
+                angle: 90,
+                center_x: 0,
+                center_y: 0,
+                blur: 100,
+                step_center: 50,
+                colors: vec![0x0000ff, 0xff0000],
+                positions: vec![],
+            }),
+            ..Default::default()
+        };
+        core.document.doc_info.border_fills.push(border);
+        core.document.doc_info.raw_stream_dirty = true;
+        core.rebuild_resolved_styles();
+        let id = core.document.doc_info.border_fills.len();
+        core.set_page_border_fill_native(
+            0,
+            &format!(r##"{{"borderFillId":{},"fillArea":"paper"}}"##, id),
+        )
+        .unwrap();
+        let expected = page_gradient_model(&core);
+        let svg = core.render_page_svg_native(0).unwrap();
+        assert!(svg.contains("<linearGradient"));
+        assert!(svg.contains("#ff0000") && svg.contains("#0000ff"));
+        for bytes in [
+            core.export_hwp_native().unwrap(),
+            core.export_hwpx_native().unwrap(),
+        ] {
+            let reopened = DocumentCore::from_bytes(&bytes).unwrap();
+            assert_eq!(page_gradient_model(&reopened), expected);
+            let svg = reopened.render_page_svg_native(0).unwrap();
+            assert!(svg.contains("<linearGradient"));
+            assert!(svg.contains("#ff0000") && svg.contains("#0000ff"));
+        }
+    }
+
+    #[test]
+    fn page_gradient_api_readback_and_snapshot_restore() {
+        let mut core = page_gradient_fixture();
+        let before = core.save_snapshot_native();
+        let original_svg = core.render_page_svg_native(0).unwrap();
+        let payload = r##"{"fillType":"gradient","fillArea":"paper","gradient":{"gradientType":1,"angle":90,"colors":["#ff0000","#0000ff"]}}"##;
+        core.set_page_border_fill_native(0, payload).unwrap();
+        let queried: serde_json::Value =
+            serde_json::from_str(&core.get_page_border_fill_native(0).unwrap()).unwrap();
+        assert_eq!(queried["fillType"], "gradient");
+        assert_eq!(
+            queried["gradient"]["colors"],
+            serde_json::json!(["#ff0000", "#0000ff"])
+        );
+        assert_eq!(queried["gradient"]["angle"], 90);
+        let changed_svg = core.render_page_svg_native(0).unwrap();
+        assert_ne!(changed_svg, original_svg);
+        assert!(changed_svg.contains("<linearGradient"));
+        let after = core.save_snapshot_native();
+        core.restore_snapshot_native(before).unwrap();
+        assert_eq!(core.render_page_svg_native(0).unwrap(), original_svg);
+        core.restore_snapshot_native(after).unwrap();
+        assert_eq!(core.render_page_svg_native(0).unwrap(), changed_svg);
+    }
+
+    #[test]
+    fn page_gradient_noop_keeps_the_selected_brush_when_other_gradients_exist() {
+        let mut core = page_gradient_fixture();
+        for colors in [["#ff0000", "#0000ff"], ["#112233", "#445566"]] {
+            let payload = serde_json::json!({"fillType":"gradient","gradient":{
+                "gradientType":1,"angle":90,"colors":colors
+            }})
+            .to_string();
+            core.set_page_border_fill_native(0, &payload).unwrap();
+        }
+        let before = page_gradient_model(&core);
+        let original_svg = core.render_page_svg_native(0).unwrap();
+        let mut settings: serde_json::Value =
+            serde_json::from_str(&core.get_page_border_fill_native(0).unwrap()).unwrap();
+        settings.as_object_mut().unwrap().remove("fillType");
+        settings.as_object_mut().unwrap().remove("gradient");
+        core.set_page_border_fill_native(0, &settings.to_string())
+            .unwrap();
+        assert_eq!(page_gradient_model(&core), before);
+        assert_eq!(core.render_page_svg_native(0).unwrap(), original_svg);
+    }
+
+    #[test]
+    fn page_gradient_imported_image_identity_allows_preserve_and_explicit_none() {
+        use crate::model::style::{Fill, FillType, ImageFill};
+        let mut core = page_gradient_fixture();
+        let id = core.document.sections[0]
+            .section_def
+            .page_border_fill
+            .border_fill_id;
+        let mut border = core.document.doc_info.border_fills[id as usize - 1].clone();
+        border.raw_data = None;
+        border.fill = Fill {
+            fill_type: FillType::Image,
+            image: Some(ImageFill::default()),
+            ..Default::default()
+        };
+        core.document.doc_info.border_fills.push(border);
+        core.document.doc_info.raw_stream_dirty = true;
+        core.rebuild_resolved_styles();
+        let id = core.document.doc_info.border_fills.len();
+        core.set_page_border_fill_native(0, &format!(r##"{{"borderFillId":{}}}"##, id))
+            .unwrap();
+        let mut queried: serde_json::Value =
+            serde_json::from_str(&core.get_page_border_fill_native(0).unwrap()).unwrap();
+        assert_eq!(queried["fillType"], "image");
+        let retained = page_gradient_model(&core);
+        queried.as_object_mut().unwrap().remove("fillType");
+        core.set_page_border_fill_native(0, &queried.to_string())
+            .unwrap();
+        assert_eq!(page_gradient_model(&core), retained);
+        core.set_page_border_fill_native(0, r##"{"fillType":"none"}"##)
+            .unwrap();
+        let queried: serde_json::Value =
+            serde_json::from_str(&core.get_page_border_fill_native(0).unwrap()).unwrap();
+        assert_eq!(queried["fillType"], "none");
+    }
+
+    #[test]
+    fn page_gradient_invalid_requests_are_atomic_and_other_fill_policies_stay_unchanged() {
+        let mut core = page_gradient_fixture();
+        core.set_page_border_fill_native(
+            0,
+            r##"{"fillType":"solid","fillColor":"#123456","patternType":-1}"##,
+        )
+        .unwrap();
+        let original = core.export_hwp_native().unwrap();
+        for gradient in [
+            serde_json::json!({"gradientType": 2, "angle":90, "colors":["#ff0000","#0000ff"]}),
+            serde_json::json!({"gradientType": 1, "angle":91, "colors":["#ff0000","#0000ff"]}),
+            serde_json::json!({"gradientType": 1, "angle":90, "colors":["oops","#0000ff"]}),
+            serde_json::json!({"gradientType": 1, "angle":90, "colors":["#ff0000"]}),
+            serde_json::json!({"gradientType": 1, "angle":90, "colors":["#ff0000","#0000ff"],"blur":20}),
+        ] {
+            let payload =
+                serde_json::json!({"fillType":"gradient","gradient":gradient}).to_string();
+            assert!(core.set_page_border_fill_native(0, &payload).is_err());
+            assert_eq!(core.export_hwp_native().unwrap(), original);
+        }
+        // The legacy shared helper still treats unknown fill names as none.
+        core.set_page_border_fill_native(0, r##"{"fillType":"unknown"}"##)
+            .unwrap();
+        let queried: serde_json::Value =
+            serde_json::from_str(&core.get_page_border_fill_native(0).unwrap()).unwrap();
+        assert_eq!(queried["fillType"], "none");
+    }
 
     #[test]
     fn issue3137_focused_partial_repaint_rejects_unsafe_justify_and_extra_spacing() {

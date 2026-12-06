@@ -867,7 +867,7 @@ export class WasmBridge {
     return JSON.parse((this.doc as any).getPageBorderFill(sectionIdx));
   }
 
-  setPageBorderFill(sectionIdx: number, settings: PageBorderFillSettings): { ok: boolean; pageCount: number } {
+  setPageBorderFill(sectionIdx: number, settings: Partial<PageBorderFillSettings>): { ok: boolean; pageCount: number } {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
     return JSON.parse((this.doc as any).setPageBorderFill(sectionIdx, JSON.stringify(settings)));
   }

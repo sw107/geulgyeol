@@ -82,6 +82,19 @@ export interface BorderLineProps {
   color: string;
 }
 
+/** Retained page gradient brush; authoring currently supports two-color linear. */
+export interface PageGradientFill {
+  gradientType: number;
+  angle: number;
+  centerX: number;
+  centerY: number;
+  blur: number;
+  stepCenter: number;
+  colors: string[];
+  positions: number[];
+  alpha: number;
+}
+
 /** WASM getPageBorderFill() 반환 타입 */
 export interface PageBorderFillSettings {
   attr: number;
@@ -104,6 +117,9 @@ export interface PageBorderFillSettings {
   fillColor: string;
   patternColor: string;
   patternType: number;
+  gradient?: PageGradientFill;
+  /** Absent in older engines; keep gradient authoring disabled there. */
+  supportsLinearGradient?: boolean;
   applyPage?: 'all' | 'exceptFirst' | 'firstOnly';
 }
 
