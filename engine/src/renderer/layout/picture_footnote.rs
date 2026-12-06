@@ -157,7 +157,7 @@ impl LayoutEngine {
         styles: &ResolvedStyleSet,
     ) {
         let projected =
-            super::super::composer::picture_with_reflowed_caption(picture, styles, self.dpi);
+            super::super::composer::picture_with_reflowed_caption(picture, styles, self.dpi, false);
         let picture = projected.as_ref().unwrap_or(picture);
         // 그림 크기 (HWPUNIT → 픽셀)
         // 회전 picture에서 common.width/height는 한컴이 저장한 회전 후 외접 프레임이고
@@ -566,7 +566,7 @@ impl LayoutEngine {
         vpos_accounts_for_height: bool,
     ) -> f64 {
         let projected =
-            super::super::composer::picture_with_reflowed_caption(picture, styles, self.dpi);
+            super::super::composer::picture_with_reflowed_caption(picture, styles, self.dpi, true);
         let picture = projected.as_ref().unwrap_or(picture);
         // 그림 크기 (HWPUNIT → 픽셀)
         // [Issue #1230] 측면흐름 wrap 은 common(개체 틀) 프레임으로 그린다.

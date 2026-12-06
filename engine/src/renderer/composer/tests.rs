@@ -2317,3 +2317,224 @@ fn owned_rowbreak_tac_height_selects_current_or_multirow_frames() {
     let undersized = para_with_rows(4, 32_338);
     assert_eq!(owned_rowbreak_tac_height(&undersized, 0), None);
 }
+
+#[test]
+fn side_caption_projection_reflows_stale_and_missing_lines_at_caption_width() {
+    use crate::model::image::Picture;
+    use crate::model::shape::{Caption, CaptionDirection};
+    use crate::renderer::style_resolver::ResolvedCharStyle;
+
+    let mut styles = make_styles_with_font_size(16.0);
+    styles.char_styles.push(ResolvedCharStyle {
+        font_size: 24.0,
+        bold: true,
+        ratio: 1.0,
+        ..Default::default()
+    });
+    for direction in [CaptionDirection::Left, CaptionDirection::Right] {
+        for stored in [false, true] {
+            let text = "가나다라마바사아자차카타파하가나다라마바사아자차카타파하";
+            let mut paragraph = Paragraph {
+                text: text.into(),
+                char_count: text.chars().count() as u32 + 1,
+                char_offsets: (0..text.chars().count() as u32).collect(),
+                char_shapes: vec![
+                    CharShapeRef {
+                        start_pos: 0,
+                        char_shape_id: 0,
+                    },
+                    CharShapeRef {
+                        start_pos: 5,
+                        char_shape_id: 1,
+                    },
+                ],
+                ..Default::default()
+            };
+            if stored {
+                reflow_line_segs(
+                    &mut paragraph,
+                    ParagraphBox::content_width_px(960.0, 96.0),
+                    &styles,
+                    96.0,
+                );
+                assert_eq!(
+                    paragraph.line_segs.len(),
+                    1,
+                    "old top/bottom layout was wide"
+                );
+            }
+            let mut picture = Picture::default();
+            picture.common.width = 72000;
+            picture.common.height = 36000;
+            picture.caption = Some(Caption {
+                direction,
+                width: 6000, // 80px, independent of the 960px picture width.
+                paragraphs: vec![paragraph],
+                ..Default::default()
+            });
+            let before = serde_json::to_value(&picture).unwrap();
+            let projected = picture_with_reflowed_caption(&picture, &styles, 96.0, true).expect(
+                "floating side caption needs the same width projection before and after reopening",
+            );
+            let caption = projected.caption.as_ref().unwrap();
+            let para = &caption.paragraphs[0];
+            assert!(
+                para.line_segs.len() > 4,
+                "caption wraps at its own narrow width"
+            );
+            assert!(para.line_segs.iter().all(|line| line.segment_width <= 6000));
+            assert_eq!(para.text, text);
+            assert_eq!(
+                serde_json::to_value(&para.char_shapes).unwrap(),
+                before["caption"]["paragraphs"][0]["char_shapes"]
+            );
+            assert_eq!(
+                serde_json::to_value(&picture).unwrap(),
+                before,
+                "render projection preserves stored caption data"
+            );
+        }
+    }
+}
+
+#[test]
+fn side_caption_position_support_rejects_complex_content_and_unrepresentable_widths() {
+    use crate::document_core::DocumentCore;
+    use crate::model::control::{AutoNumber, AutoNumberType, Control, Equation, Field};
+    use crate::model::image::Picture;
+    use crate::model::paragraph::{FieldRange, OrphanFieldEnd, RangeTag};
+    use crate::model::shape::{Caption, CaptionDirection};
+
+    let flag = |picture: &Picture| {
+        let json = DocumentCore::format_picture_properties_json(picture).unwrap();
+        serde_json::from_str::<serde_json::Value>(&json).unwrap()["captionSidePositionSupported"]
+            .clone()
+    };
+    let mut picture = Picture::default();
+    picture.common.width = 7200;
+    assert_eq!(
+        flag(&picture),
+        true,
+        "new captions use the supported simple defaults"
+    );
+    picture.caption = Some(Caption {
+        direction: CaptionDirection::Left,
+        width: 6000,
+        paragraphs: vec![Paragraph {
+            text: "caption".into(),
+            controls: vec![Control::AutoNumber(AutoNumber {
+                number_type: AutoNumberType::Picture,
+                ..Default::default()
+            })],
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert_eq!(flag(&picture), true);
+    for width in [0, i32::MAX as u32 + 1, u32::MAX] {
+        let mut rejected = picture.clone();
+        rejected.caption.as_mut().unwrap().width = width;
+        assert_eq!(
+            flag(&rejected),
+            false,
+            "caption width {width} must be rejected"
+        );
+        assert!(picture_with_reflowed_caption(
+            &rejected,
+            &make_styles_with_font_size(16.0),
+            96.0,
+            true
+        )
+        .is_none());
+    }
+    for kind in [
+        "equation",
+        "field",
+        "field-range",
+        "orphan-field-end",
+        "range-tag",
+        "other-number",
+    ] {
+        let mut rejected = picture.clone();
+        let paragraph = &mut rejected.caption.as_mut().unwrap().paragraphs[0];
+        match kind {
+            "equation" => paragraph
+                .controls
+                .push(Control::Equation(Box::new(Equation::default()))),
+            "field" => paragraph.controls.push(Control::Field(Field::default())),
+            "field-range" => paragraph.field_ranges.push(FieldRange::default()),
+            "orphan-field-end" => paragraph.orphan_field_ends.push(OrphanFieldEnd::default()),
+            "range-tag" => paragraph.range_tags.push(RangeTag::default()),
+            _ => paragraph.controls.push(Control::AutoNumber(AutoNumber {
+                number_type: AutoNumberType::Table,
+                ..Default::default()
+            })),
+        }
+        let before = serde_json::to_value(&rejected).unwrap();
+        assert_eq!(
+            flag(&rejected),
+            false,
+            "{kind} requires a separate layout contract"
+        );
+        assert!(picture_with_reflowed_caption(
+            &rejected,
+            &make_styles_with_font_size(16.0),
+            96.0,
+            true
+        )
+        .is_none());
+        assert_eq!(
+            serde_json::to_value(&rejected).unwrap(),
+            before,
+            "unsupported caption remains unchanged"
+        );
+    }
+}
+
+#[test]
+fn side_caption_projection_keeps_unsupported_contexts_unchanged() {
+    use crate::model::image::Picture;
+    use crate::model::shape::{Caption, CaptionDirection};
+    let mut picture = Picture::default();
+    picture.common.width = 7200;
+    picture.shape_attr.rotation_angle = 90;
+    picture.caption = Some(Caption {
+        direction: CaptionDirection::Left,
+        width: 6000,
+        paragraphs: vec![Paragraph {
+            text: "caption".into(),
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert!(
+        picture_with_reflowed_caption(&picture, &make_styles_with_font_size(16.0), 96.0, true)
+            .is_none(),
+        "rotated side captions retain their existing rendering"
+    );
+    picture.shape_attr.rotation_angle = 0;
+    let before = serde_json::to_value(&picture).unwrap();
+    assert!(
+        picture_with_reflowed_caption(&picture, &make_styles_with_font_size(16.0), 96.0, false)
+            .is_none(),
+        "cell/header/note callers do not opt in to side projection"
+    );
+    assert_eq!(serde_json::to_value(&picture).unwrap(), before);
+    assert!(
+        picture_with_reflowed_caption(&picture, &make_styles_with_font_size(16.0), 96.0, true)
+            .is_some()
+    );
+    picture.common.treat_as_char = true;
+    assert!(
+        picture_with_reflowed_caption(&picture, &make_styles_with_font_size(16.0), 96.0, true)
+            .is_none()
+    );
+    picture.common.treat_as_char = false;
+    picture.shape_attr.rotation_angle = 90;
+    picture.caption.as_mut().unwrap().direction = CaptionDirection::Top;
+    assert!(
+        picture_with_reflowed_caption(&picture, &make_styles_with_font_size(16.0), 96.0, false)
+            .is_some(),
+        "the existing top/bottom projection remains independent of the new side boundary"
+    );
+}

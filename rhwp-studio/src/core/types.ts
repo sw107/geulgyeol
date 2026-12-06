@@ -745,6 +745,8 @@ export interface PictureProperties {
   captionSpacing: number;
   captionMaxWidth: number;
   captionIncludeMargin: boolean;
+  /** Derived engine support; absent on older SDKs, which keep side menus disabled. */
+  captionSidePositionSupported?: boolean;
   /** [Task #741 후속] 외부 file path (HWP3 외부 그림). 부재 시 문서 포함 그림. */
   externalPath?: string;
 }

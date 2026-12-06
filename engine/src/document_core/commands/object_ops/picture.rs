@@ -466,7 +466,8 @@ impl DocumentCore {
                 "\"borderColor\":{},\"borderWidth\":{},",
                 // 캡션
                 "\"hasCaption\":{},\"captionDirection\":\"{}\",\"captionVertAlign\":\"{}\",",
-                "\"captionWidth\":{},\"captionSpacing\":{},\"captionMaxWidth\":{},\"captionIncludeMargin\":{}{}}}"
+                "\"captionWidth\":{},\"captionSpacing\":{},\"captionMaxWidth\":{},\"captionIncludeMargin\":{},",
+                "\"captionSidePositionSupported\":{}{}}}"
             ),
             c.width, c.height, c.treat_as_char,
             vert_rel, vert_align,
@@ -507,6 +508,8 @@ impl DocumentCore {
             pic.caption.as_ref().map_or(0i16, |cap| cap.spacing),
             pic.caption.as_ref().map_or(0u32, |cap| cap.max_width),
             pic.caption.as_ref().map_or(false, |cap| cap.include_margin),
+            // No caption uses the known simple default created by position commands.
+            pic.caption.as_ref().is_none_or(|cap| cap.supports_simple_picture_side_layout()),
             external_path_field,
         ))
     }

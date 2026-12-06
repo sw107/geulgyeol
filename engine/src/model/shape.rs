@@ -750,6 +750,25 @@ pub struct Caption {
     pub paragraphs: Vec<Paragraph>,
 }
 
+impl Caption {
+    /// Read-only boundary shared by picture position commands and render projection.
+    /// Complex children retain their stored layout until they have a dedicated path.
+    pub fn supports_simple_picture_side_layout(&self) -> bool {
+        use super::control::{AutoNumberType, Control};
+        self.width > 0
+            && self.width <= i32::MAX as u32
+            && !self.paragraphs.is_empty()
+            && self.paragraphs.iter().all(|p| {
+                p.field_ranges.is_empty()
+                    && p.orphan_field_ends.is_empty()
+                    && p.range_tags.is_empty()
+                    && p.controls.iter().all(|c| {
+                        matches!(c, Control::AutoNumber(n) if n.number_type == AutoNumberType::Picture)
+                    })
+            })
+    }
+}
+
 /// 캡션 방향
 #[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize)]
 pub enum CaptionDirection {
