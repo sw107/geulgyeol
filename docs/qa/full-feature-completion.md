@@ -61,6 +61,10 @@
 | [떠 있는 그림 좌우 캡션 PR 126](https://github.com/sw107/geulgyeol/pull/126) | `88c72171c6b04e23fce36b856aa200d871d23933` | Draft. 새 소스 후보로 집중 109/109·native 3/3·양 형식 저장/재열기·undo/redo·UI 빌드·독립 검토 통과. 일반 본문·단일·회전 없는 떠 있는 그림만 지원, 인라인/내용 편집·실제 GUI 미완료 |
 | [쪽 선형 그러데이션 PR 127](https://github.com/sw107/geulgyeol/pull/127) | `d162ad2be46702e83e69058d977dca5e47db64f5` | Draft. 새 소스 후보로 집중 8/8·native 6/6·양 형식 재열기·undo/redo·UI 빌드·독립 검토 통과. 두 색·가로/세로만 authoring, 고급 변형·그림 배경 만들기·실제 GUI 미완료 |
 | [미주 내용 번호 작게 PR 128](https://github.com/sw107/geulgyeol/pull/128) | `046f1edd8161dda1623af0db8314ded426e6440c` | Draft. UI 7/7·native 재열기 12회·새 WASM 재열기 4회·undo/redo·실제 번호 크기/기준선·UI 빌드·독립 검토 통과. 실제 Electron 대화상자·앱 Undo·native 저장 미검증 |
+| [인쇄 SVG 공백 보존 PR 129](https://github.com/sw107/geulgyeol/pull/129) | `03d494212c95311b9d8a3afc03fa00502573f328` | Draft. Print에만 공백·탭 보존. native 새 4/관련 기존 10·새 WASM/XML 9사례와 독립 9사례 통과. 다른 프로필·비공백 출력 보존. 실제 PDF 검색/복사·읽기 순서·픽셀·GUI 미검증 |
+| [홀짝 쪽 테두리/배경 PR 130](https://github.com/sw107/geulgyeol/pull/130) | `8f3d388ee8ab7bc5fcb13d801c7b64f9d311e042` | PR127 위 stacked Draft. 집중 14/14·native 재열기 30회·WASM 6회·UI 빌드·독립 검토 통과. 변경한 양쪽은 알려진 홀짝 설정 전체를 바꾸며 무변경/개별 반대쪽은 보존. 실기 한컴/GUI 미검증 |
+| [단색 그림 네온 PR 131](https://github.com/sw107/geulgyeol/pull/131) | `cf2bd4d493e942fc2f8a1efb571d0c24d1f24731` | Draft. JS/실제 CPU CanvasKit 17/17·기존 캡션 22/22·대화상자/이력 WASM 4/4·native wire/양형식·UI 빌드·독립 검토 통과. 정상 본문 단일 내장 floating 비회전 그림 범위. 회전/인라인 전환 전 효과 제거 필요, 다른 효과·GUI 미완료 |
+| [표/셀 선형 배경 PR 132](https://github.com/sw107/geulgyeol/pull/132) | `e4083d02494168681791794352087a762b71fb57` | PR127 위 stacked Draft. 집중 10/10·native 셀 6/쪽 6·기존 쪽 집중 8/8(실제 WASM 포함)·UI 빌드·독립 검토 통과. root 표 전체/단일·병합 셀, cellzone 없는 범위. 다중/중첩·고급 채우기·GUI 미완료 |
 
 위 시험 수는 각 후보의 기록이며 합산해 제품 완료율로 쓰지 않는다. 현재 SDK 사본에서 얻은 성공은 새 엔진 소스와 바이너리의 일치를 증명하지 않는다. 엔진 변경 시 별도 식별자와 새 검증이 필요하다.
 
