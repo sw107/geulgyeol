@@ -3581,12 +3581,29 @@ impl DocumentCore {
         let tree = self.build_page_tree(page_num)?;
 
         // 렌더 트리에서 TextRun 노드를 재귀적으로 수집
-        fn collect_text_runs(node: &RenderNode, runs: &mut Vec<String>) {
+        fn collect_text_runs(node: &RenderNode, runs: &mut Vec<String>, document: &crate::model::document::Document) {
             if let RenderNodeType::TextRun(ref text_run) = node.node_type {
-                let positions = text_run.replay_positions_for(&text_run.text);
+                // This owned side-number slot reports visible glyphs while its
+                // additional logical fields retain the independent editing axis.
+                let side_number = text_run.text == "\u{2007}" && text_run.display_text.is_some()
+                    && text_run.cell_context.as_ref().is_some_and(|ctx| {
+                        ctx.path.len() == 1 && ctx.path[0].cell_index == 0
+                            && text_run.section_index.and_then(|si| document.sections.get(si))
+                                .and_then(|s| s.paragraphs.get(ctx.parent_para_index))
+                                .and_then(|p| p.controls.get(ctx.path[0].control_index))
+                                .is_some_and(|c| matches!(c, crate::model::control::Control::Picture(pic)
+                                    if !pic.common.treat_as_char && pic.shape_attr.rotation_angle.rem_euclid(360) == 0
+                                        && pic.caption.as_ref().is_some_and(|cap| cap.supports_simple_picture_side_text_editing()
+                                            && matches!(cap.direction, crate::model::shape::CaptionDirection::Left | crate::model::shape::CaptionDirection::Right))))
+                    });
+                let reported_text = if side_number { text_run.display_or_text() } else { &text_run.text };
+                let positions = text_run.replay_positions_for(reported_text);
+                let logical = if side_number {
+                    format!(",\"logicalText\":\"{}\",\"logicalCharCount\":1,\"logicalCharX\":[0,{:.1}]", super::super::helpers::json_escape(&text_run.text), node.bbox.width)
+                } else { String::new() };
                 let char_x: Vec<String> = positions.iter().map(|v| format!("{:.1}", v)).collect();
 
-                let escaped_text = super::super::helpers::json_escape(&text_run.text);
+                let escaped_text = super::super::helpers::json_escape(reported_text);
 
                 // 문서 좌표 (편집용)
                 let doc_coords = match (
@@ -3664,16 +3681,16 @@ impl DocumentCore {
                     format_info,
                     shape_ids,
                     doc_coords,
-                    cell_coords,
+                    format!("{}{}", cell_coords, logical),
                 ));
             }
             for child in &node.children {
-                collect_text_runs(child, runs);
+                collect_text_runs(child, runs, document);
             }
         }
 
         let mut runs = Vec::new();
-        collect_text_runs(&tree.root, &mut runs);
+        collect_text_runs(&tree.root, &mut runs, &self.document);
 
         Ok(format!("{{\"runs\":[{}]}}", runs.join(",")))
     }

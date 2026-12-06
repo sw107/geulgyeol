@@ -4944,7 +4944,9 @@ export class InputHandler {
 
   /** 캡션/글상자 내부 텍스트 편집 모드 진입 (charOffset 지정 가능) */
   enterInlineEditing(sec: number, ppi: number, ci: number, charOffset = 0): void {
-    try { charOffset = Math.max(charOffset, this.wasm.getPictureCaptionEditInfo(sec, ppi, ci).paragraphs[0].editFrom); } catch { /* Other inline editors retain their position. */ }
+    const entryOffset = _captionText.entryOffset.call(this, sec, ppi, ci, charOffset);
+    if (entryOffset === null) return;
+    charOffset = entryOffset;
     this.cursor.clearSelection();
     this.cursor.moveTo({
       sectionIndex: sec,

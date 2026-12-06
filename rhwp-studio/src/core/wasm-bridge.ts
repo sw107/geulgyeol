@@ -2211,7 +2211,7 @@ export class WasmBridge {
     return JSON.parse(this.doc.getPageControlLayout(pageNum));
   }
 
-  getPictureCaptionEditInfo(sec: number, para: number, ci: number): { paragraphs: { text: string; editFrom: number }[] } {
+  getPictureCaptionEditInfo(sec: number, para: number, ci: number): { paragraphs: { text: string; editFrom: number }[]; sideTextEditingSupported?: boolean } {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
     return JSON.parse(this.doc.getPictureCaptionEditInfo(sec, para, ci));
   }

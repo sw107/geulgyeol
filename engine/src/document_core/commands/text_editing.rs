@@ -3476,7 +3476,14 @@ impl DocumentCore {
                 let common = shape.common();
                 Some((common.width as i32, tb.margin_left, tb.margin_right))
             }
-            Control::Picture(pic) => Some((pic.common.width as i32, 0, 0)),
+            Control::Picture(pic) => {
+                let side = pic.caption.as_ref().filter(|cap| {
+                    !pic.common.treat_as_char && pic.shape_attr.rotation_angle.rem_euclid(360) == 0
+                        && matches!(cap.direction, crate::model::shape::CaptionDirection::Left | crate::model::shape::CaptionDirection::Right)
+                        && cap.supports_simple_picture_side_text_editing()
+                });
+                Some((side.map_or(pic.common.width, |cap| cap.width) as i32, 0, 0))
+            },
             _ => None,
         }
     }

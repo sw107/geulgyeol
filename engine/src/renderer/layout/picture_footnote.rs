@@ -811,7 +811,7 @@ impl LayoutEngine {
                     text_direction: 0,
                 }],
             };
-            self.layout_caption(
+            self.layout_caption_impl(
                 tree,
                 parent_node,
                 caption,
@@ -823,6 +823,9 @@ impl LayoutEngine {
                 &mut self.auto_counter.borrow_mut(),
                 bin_data_content,
                 Some(cell_ctx),
+                !picture.common.treat_as_char && picture.shape_attr.rotation_angle.rem_euclid(360) == 0
+                    && matches!(caption.direction, CaptionDirection::Left | CaptionDirection::Right)
+                    && caption.supports_simple_picture_side_text_editing(),
             );
         }
 
@@ -876,6 +879,24 @@ impl LayoutEngine {
         bin_data_content: &[BinDataContent],
         cell_ctx: Option<super::CellContext>,
     ) {
+        self.layout_caption_impl(tree, parent_node, caption, styles, _col_area, content_x, content_width, y_start, auto_counter, bin_data_content, cell_ctx, false);
+    }
+
+    fn layout_caption_impl(
+        &self,
+        tree: &mut PageLayoutContext,
+        parent_node: &mut RenderNode,
+        caption: &Caption,
+        styles: &ResolvedStyleSet,
+        _col_area: &LayoutRect,
+        content_x: f64,
+        content_width: f64,
+        y_start: f64,
+        auto_counter: &mut AutoNumberCounter,
+        bin_data_content: &[BinDataContent],
+        cell_ctx: Option<super::CellContext>,
+        side_picture_editing: bool,
+    ) {
         if caption.paragraphs.is_empty() {
             return;
         }
@@ -891,10 +912,12 @@ impl LayoutEngine {
         for (pi, para) in caption.paragraphs.iter().enumerate() {
             let para_y_before_layout = para_y;
             // 먼저 문단을 조합
-            let mut composed = compose_caption_paragraph(para);
+            let mut composed = if side_picture_editing {
+                crate::renderer::composer::compose_side_picture_caption_paragraph(para)
+            } else { compose_caption_paragraph(para) };
 
-            // AutoNumber 컨트롤 처리: 조합된 텍스트에 번호 삽입
-            self.apply_auto_numbers_to_composed(&mut composed, para, auto_counter);
+            // Other caption contexts keep their existing projection.
+            if !side_picture_editing { self.apply_auto_numbers_to_composed(&mut composed, para, auto_counter); }
 
             // cell_ctx에 cell_para_index 갱신
             let ctx = cell_ctx.as_ref().map(|c| {

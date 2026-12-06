@@ -119,11 +119,11 @@ for(const fault of ['false','throw'])test(`${fault} after a real first-paragraph
   f.h.applyCharFormat(props);assert.equal(calls,2);assert.deepEqual(f.data(),before);assert.equal(f.history.peekRedoTop(),redo);assert.equal(f.snapshots.size,n);assert.deepEqual(f.cursor.getSelection(),selection);assert.deepEqual(f.pending(),pending);assert.equal(f.dirty(),dirty);assert.equal(f.events.length,eventCount);assert.equal(toasts.length,toastCount+1);
  }finally{f.close();}
 });
-for(const guard of ['number-prefix','cross-container','rotation','side','form'])test(`${guard} caption selection is rejected before mutation`,()=>{
+for(const guard of ['number-prefix','cross-container','rotation','unsupported-side-width','form'])test(`${guard} caption selection is rejected before mutation`,()=>{
  const f=fixture();try{
   if(guard==='number-prefix')f.cursor.anchor={...f.start,charOffset:0};
   if(guard==='cross-container')f.cursor.anchor={sectionIndex:0,paragraphIndex:1,charOffset:0};
-  if(guard==='rotation'||guard==='side')f.d.setPictureProperties(0,f.r.paraIdx,f.r.controlIdx,JSON.stringify(guard==='rotation'?{rotationAngle:90}:{hasCaption:true,captionDirection:'Left'}));
+  if(guard==='rotation'||guard==='unsupported-side-width')f.d.setPictureProperties(0,f.r.paraIdx,f.r.controlIdx,JSON.stringify(guard==='rotation'?{rotationAngle:90}:{hasCaption:true,captionDirection:'Left',captionWidth:0}));
   if(guard==='form')f.h.editMode='form';
   f.d.exportHwp();const before=Buffer.from(f.d.exportHwpx()),n=toasts.length;f.h.applyCharFormat(props);assert.deepEqual(Buffer.from(f.d.exportHwpx()),before);assert.equal(f.history.canUndo(),false);assert.equal(f.snapshots.size,0);assert.equal(toasts.length,n+1);
  }finally{f.close();}

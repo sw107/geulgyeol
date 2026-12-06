@@ -436,6 +436,45 @@ pub(crate) fn compose_caption_paragraph(para: &Paragraph) -> ComposedParagraph {
     compose_paragraph_impl(para, true)
 }
 
+/// Preserve one logical control slot while showing its assigned picture number.
+/// The legacy double-space insertion grows run.text and shifts wrapped caret axes.
+pub(crate) fn compose_side_picture_caption_paragraph(para: &Paragraph) -> ComposedParagraph {
+    let mut composed = compose_caption_paragraph(para);
+    let positions = para.control_text_positions();
+    let numbers: std::collections::BTreeMap<usize, String> = para.controls.iter().zip(positions).filter_map(|(control, at)| {
+        let Control::AutoNumber(number) = control else { return None; };
+        let mut text = super::format_number(number.assigned_number, super::NumberFormat::from_hwp_format(number.format));
+        if number.prefix_char != '\0' { text.insert(0, number.prefix_char); }
+        if number.suffix_char != '\0' { text.push(number.suffix_char); }
+        Some((at, text))
+    }).collect();
+    for line in &mut composed.lines {
+        let mut at = line.char_start;
+        let mut projected = Vec::new();
+        for run in &line.runs {
+            let chars: Vec<char> = run.text.chars().collect();
+            let mut first = 0;
+            for i in 0..chars.len() {
+                if let Some(number) = numbers.get(&(at + i)) {
+                    if first < i {
+                        let mut piece = run.clone();piece.text = chars[first..i].iter().collect();piece.display_text = None;projected.push(piece);
+                    }
+                    let mut marker = run.clone();marker.text = "\u{2007}".into();marker.display_text = Some(if chars[i] == ' ' { format!(" {number}") } else { number.clone() });projected.push(marker);
+                    first = i + 1;
+                }
+            }
+            if first < chars.len() {
+                let mut piece = run.clone();piece.text = chars[first..].iter().collect();piece.display_text = None;projected.push(piece);
+            }
+            at += chars.len();
+        }
+        line.runs = projected;
+    }
+    // Splitting a mixed run must retain the existing Unicode display projection.
+    convert_pua_display_text(&mut composed);
+    composed
+}
+
 /// Project simple floating picture captions using their current content width.
 /// Side positions can retain saved lines from an earlier, wider top/bottom
 /// position. Reflow those as well as missing HWPX lines so caption height and

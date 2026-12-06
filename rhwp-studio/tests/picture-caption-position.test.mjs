@@ -530,8 +530,8 @@ for (const [suffix, direction, align] of sides) for (const existing of [false, t
         assert(Math.abs((y - image.y) - (image.y + image.h - bottom)) < 0.3, 'caption band is vertically centered');
       }
       else assert(Math.abs(bottom - image.y - image.h) < 0.3, 'caption band bottom aligns with picture bottom');
-      // The existing side text editor remains explicitly unsupported.
-      assert.throws(() => f.d.getPictureCaptionEditInfo(0, f.ref.ppi, f.ref.ci));
+      // Supported side placement now retains the live text-editing capability.
+      assert.equal(JSON.parse(f.d.getPictureCaptionEditInfo(0, f.ref.ppi, f.ref.ci)).sideTextEditingSupported, true);
       for (const format of ['hwp', 'hwpx']) {
         const reopened = new sdk.HwpDocument(after[format]);
         try {assert.deepEqual(f.content(reopened), data, format); assert.deepEqual(f.geometry(reopened), geometry, format);}

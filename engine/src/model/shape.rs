@@ -751,6 +751,18 @@ pub struct Caption {
 }
 
 impl Caption {
+    /// Text editing preserves a single label owner on the first paragraph.
+    /// Later owned numbers need a separate cross-paragraph deletion contract.
+    pub fn supports_simple_picture_side_text_editing(&self) -> bool {
+        self.supports_simple_picture_side_layout()
+            && self.paragraphs.iter().enumerate().all(|(index, paragraph)| {
+                let positions = paragraph.control_text_positions();
+                paragraph.controls.len() <= usize::from(index == 0)
+                    && positions.len() == paragraph.controls.len()
+                    && positions.iter().all(|position| *position < paragraph.text.chars().count())
+            })
+    }
+
     /// Read-only boundary shared by picture position commands and render projection.
     /// Complex children retain their stored layout until they have a dedicated path.
     pub fn supports_simple_picture_side_layout(&self) -> bool {
