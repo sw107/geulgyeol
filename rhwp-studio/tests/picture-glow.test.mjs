@@ -76,7 +76,9 @@ for(const caption of [false,true])test(`real dialog glow and preserved caption/b
   f.dialog.handleOk();assert.equal(toasts.length,0);assert.equal(f.history.canUndo(),true);
   const after=f.d.renderPageSvg(0),actual=f.wasm.getPictureProperties(0,f.para,f.ci);
   assert.deepEqual(actual.glow,{color:'#123456',transparency:20,radius:110});assert.match(after,/feGaussianBlur/);assert.match(after,/#123456/);
-  const comparable={...actual,glow:props.glow};assert.deepEqual(comparable,props);
+  // The source-state guard is derived from the intentionally changed glow.
+  const {pictureBorderTransparencyToken:_beforeToken,...beforeProperties}=props;
+  const {pictureBorderTransparencyToken:_afterToken,...comparable}={...actual,glow:props.glow};assert.deepEqual(comparable,beforeProperties);
   for(const bytes of [f.d.exportHwp(),f.d.exportHwpx()]){const reopened=new M.HwpDocument(bytes);try{assert.equal(reopened.renderPageSvg(0),after);assert.deepEqual(JSON.parse(reopened.getPictureProperties(0,f.para,f.ci)).glow,actual.glow);}finally{reopened.free();}}
   f.history.undo(f.wasm);assert.equal(f.d.renderPageSvg(0),before);f.history.redo(f.wasm);assert.equal(f.d.renderPageSvg(0),after);
   f.controls();f.dialog.handleOk();assert.equal(f.history.undoStack.length,1,'reopened values are a history no-op');
