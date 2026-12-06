@@ -11,6 +11,7 @@ mod object_ops;
 // [#3565] 대형 문서 결함을 이분법으로 좁히기 위한 쪽 범위 추출.
 pub mod page_extract;
 mod table_ops;
+mod table_border;
 mod cell_gradient;
 #[cfg(test)]
 mod cell_gradient_tests;
@@ -34,3 +35,6 @@ mod paragraph_paths;
 mod note_char_format;
 mod note_para_format;
 mod caption_text;
+
+#[cfg(test)]
+mod table_border_tests;
