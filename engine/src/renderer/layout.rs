@@ -43,6 +43,69 @@ use crate::model::style::{
 };
 use crate::model::table::{TablePageBreak, VerticalAlign};
 
+/// One paint-only rectangle for the page outline and BORDER background.
+/// Reserved header/footer areas are included independently of text presence.
+/// PAGE/PAPER backgrounds and pagination areas do not use this projection.
+pub(crate) fn page_border_rect(
+    layout: &PageLayoutInfo,
+    pbf: &PageBorderFill,
+    borders: Option<&[BorderLine; 4]>,
+    dpi: f64,
+) -> BoundingBox {
+    let paper = matches!(pbf.basis, PageBorderBasis::PaperBased);
+    let mut base = if paper {
+        LayoutRect {
+            x: 0.0,
+            y: 0.0,
+            width: layout.page_width,
+            height: layout.page_height,
+        }
+    } else {
+        layout.body_area
+    };
+    if !paper {
+        let bottom = base.y + base.height;
+        if pbf.attr & 0x02 != 0 {
+            base.y = base.y.min(layout.header_area.y);
+        }
+        let bottom = if pbf.attr & 0x04 != 0 {
+            bottom.max(layout.footer_area.y + layout.footer_area.height)
+        } else {
+            bottom
+        };
+        base.height = bottom - base.y;
+    }
+    let left = hwpunit_to_px(pbf.spacing_left as i32, dpi);
+    let right = hwpunit_to_px(pbf.spacing_right as i32, dpi);
+    let top = hwpunit_to_px(pbf.spacing_top as i32, dpi);
+    let bottom = hwpunit_to_px(pbf.spacing_bottom as i32, dpi);
+    if paper {
+        BoundingBox::new(
+            base.x + left,
+            base.y + top,
+            base.width - left - right,
+            base.height - top - bottom,
+        )
+    } else {
+        let (ol, or, ot) = borders
+            .map(|b| {
+                (
+                    body_page_border_outset(&b[0]),
+                    body_page_border_outset(&b[1]),
+                    body_page_border_outset(&b[2]),
+                )
+            })
+            .unwrap_or((0.0, 0.0, 0.0));
+        // Existing body-border spacing/outsets, including no bottom outset.
+        BoundingBox::new(
+            base.x - left - ol,
+            base.y - top - ot,
+            base.width + left + right + ol + or,
+            base.height + top + bottom + ot,
+        )
+    }
+}
+
 /// layout_column_item의 읽기 전용 컨텍스트 (파라미터 묶음)
 struct ColumnItemCtx<'a> {
     page_content: &'a PageContent,
@@ -4451,6 +4514,11 @@ impl LayoutEngine {
                 layout.body_area.width,
                 layout.body_area.height,
             ),
+            2 => page_border_fill.map(|pbf| {
+                let borders = pbf.border_fill_id.checked_sub(1)
+                    .and_then(|index| styles.border_styles.get(index as usize)).map(|style| &style.borders);
+                page_border_rect(layout, pbf, borders, self.dpi)
+            }).unwrap_or_else(|| BoundingBox::new(0.0, 0.0, layout.page_width, layout.page_height)),
             _ => BoundingBox::new(0.0, 0.0, layout.page_width, layout.page_height),
         };
 
@@ -4556,50 +4624,8 @@ impl LayoutEngine {
                     );
                 }
                 let borders = &bs.borders;
-                let (base_x, base_y, base_w, base_h) = if paper_based {
-                    (0.0, 0.0, layout.page_width, layout.page_height)
-                } else {
-                    (
-                        layout.body_area.x,
-                        layout.body_area.y,
-                        layout.body_area.width,
-                        layout.body_area.height,
-                    )
-                };
-
-                let sp_l = hwpunit_to_px(pbf.spacing_left as i32, self.dpi);
-                let sp_r = hwpunit_to_px(pbf.spacing_right as i32, self.dpi);
-                let sp_t = hwpunit_to_px(pbf.spacing_top as i32, self.dpi);
-                let sp_b = hwpunit_to_px(pbf.spacing_bottom as i32, self.dpi);
-                let (out_l, out_r, out_t, out_b) = if paper_based {
-                    (0.0, 0.0, 0.0, 0.0)
-                } else {
-                    (
-                        body_page_border_outset(&borders[0]),
-                        body_page_border_outset(&borders[1]),
-                        body_page_border_outset(&borders[2]),
-                        0.0,
-                    )
-                };
-                // 종이 기준: 종이 가장자리에서 안쪽(+)으로 spacing
-                // 쪽 기준: 본문 영역에서 바깥쪽(-)으로 spacing + 선 묶음 폭만큼 확장
-                // 단 하단은 footer/쪽번호 영역과 맞닿으므로 한컴처럼 spacing까지만
-                // 반영한다. 상단/좌우 outset은 Stage 29 로고 정합을 유지한다.
-                let (bx, by, bw, bh) = if paper_based {
-                    (
-                        base_x + sp_l,
-                        base_y + sp_t,
-                        base_w - sp_l - sp_r,
-                        base_h - sp_t - sp_b,
-                    )
-                } else {
-                    (
-                        base_x - sp_l - out_l,
-                        base_y - sp_t - out_t,
-                        base_w + sp_l + sp_r + out_l + out_r,
-                        base_h + sp_t + sp_b + out_t + out_b,
-                    )
-                };
+                let rect = page_border_rect(layout, pbf, Some(borders), self.dpi);
+                let (bx, by, bw, bh) = (rect.x, rect.y, rect.width, rect.height);
 
                 let top_nodes =
                     create_border_line_nodes(tree.frame_mut(), &borders[2], bx, by, bx + bw, by);

@@ -103,6 +103,8 @@ export interface PageBorderFillSettings {
   variantPresent?: boolean;
   supportsPageParity?: boolean;
   supportsFirstPageOnly?: boolean;
+  /** Renderer includes reserved header/footer areas for page-based borders. */
+  supportsHeaderFooterInclusion?: boolean;
   /** Read-only visibility metadata; edit the shared selector with applyPage. */
   firstPageBorder?: boolean;
   firstPageFill?: boolean;

@@ -22,7 +22,7 @@ function fixture({supported=true,firstSupported=true,disabled=false,readFails=fa
   wasm:{getPageBorderFill:(sec,v='both')=>{reads.push(v);if(readFails)throw Error('read failed');return structuredClone(values[v]);},setPageBorderFill:(sec,patch)=>{calls.push(structuredClone(patch));return{ok:true,changed:true};}},
   services:{getInputHandler:()=>({executeOperation:op=>{assert.equal(op.kind,'snapshot');if(!disabled)op.operation();},getCursorPosition:()=>({sectionIndex:0,paragraphIndex:0,charOffset:0})})},
   updateBorderPreview(){},spacingInputs:Object.fromEntries(['Left','Right','Top','Bottom'].map(s=>[s,{value:'0'}])),
-  basisPaper:new Element(),borderNoneCheck:new Element(),lineTypeSelect:new Element(),lineWidthSelect:new Element(),lineColorInput:new Element(),fillAreaPaper:new Element(),
+  basisPaper:new Element(),headerInside:new Element(),footerInside:new Element(),borderNoneCheck:new Element(),lineTypeSelect:new Element(),lineWidthSelect:new Element(),lineColorInput:new Element(),fillAreaPaper:new Element(),
   bgNoneRadio:new Element(),bgColorRadio:new Element(),bgGradientRadio:new Element(),bgPreserveRadio:new Element(),bgColorInput:new Element(),bgPatternColorInput:new Element(),bgPatternSelect:new Element(),bgGradientStart:new Element(),bgGradientEnd:new Element(),bgGradientAngle:new Element(),
  });
  function collect(n){if(n.type==='radio')all.push(n);for(const c of n.children??[])collect(c);}
