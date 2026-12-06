@@ -1,3 +1,5 @@
+import type { PrintTextPlanResult } from './print-text-plan';
+
 export interface PrintPageInfo {
   width: number;
   height: number;
@@ -9,6 +11,8 @@ export interface PrintPage {
   heightMm: number;
   pageName: string;
   className: string;
+  /** Present only when export QA explicitly requests semantic input validation. */
+  textPlan?: PrintTextPlanResult;
 }
 
 export type PrintIntent = 'print' | 'pdf';
