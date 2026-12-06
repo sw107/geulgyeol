@@ -136,6 +136,8 @@ export class EndnoteShapeDialog extends ModalDialog {
   private numberingRestart!: HTMLInputElement;
   private placementDocument!: HTMLInputElement;
   private placementSection!: HTMLInputElement;
+  private contentNumberNormal!: HTMLInputElement;
+  private contentNumberSmall!: HTMLInputElement;
   private popupDismissPointerHandler: ((event: PointerEvent) => void) | null = null;
   private popupDismissFocusHandler: ((event: FocusEvent) => void) | null = null;
 
@@ -200,19 +202,15 @@ export class EndnoteShapeDialog extends ModalDialog {
       separatorMarginBottom: mmToHwp(parseFloat(this.marginBottomInput.value) || 0),
       numbering: this.numberingRestart.checked ? 'restartSection' : 'continue',
       placement: this.placementSection.checked ? 'sectionEnd' : 'documentEnd',
+      numberCodeSuperscript: this.settings.numberCodeSuperscriptRenderingSupported === true
+        ? this.contentNumberSmall.checked : this.settings.numberCodeSuperscript,
     };
 
     // [Task #2370] 값이 하나도 안 바뀐 [확인]은 문서를 바꾸지 않는다. `next` 는
     // `this.settings` 를 펼친 뒤 폼 값으로 덮어쓴 것이므로 `next` 의 모든 키를 대조하면
     // 원래 설정 전체를 덮는다.
     //
-    // 주의: 이 판정은 **`next` 가 읽는 폼 컨트롤까지만** 본다. 위 리터럴이 덮지 않는
-    // 설정은 스프레드 값이 그대로라 항상 "같음"으로 나온다. 현재 그런 컨트롤이 둘 있다 —
-    // `numberCodeSuperscript`·`printInlineAfterText`(`contentNumberGroup()` 이 라디오를
-    // 만들지만 이 파일 어디서도 읽지 않는 사전존재 죽은 UI). 지금은 무해하다(어느 쪽
-    // 경로로도 적용된 적이 없다). 다만 나중에 그 설정을 살릴 때 위 리터럴에 추가하지
-    // 않으면, 적용이 안 되는 데서 그치지 않고 **[확인] 자체가 통째로 생략된다.**
-    // 폼 컨트롤을 늘릴 때는 반드시 `next` 에도 함께 넣을 것.
+    // 새 폼 컨트롤은 next에도 포함해야 값 변경이 no-op으로 빠지지 않는다.
     const unchanged = (Object.keys(next) as (keyof EndnoteShapeSettings)[])
       .every((k) => next[k] === this.settings[k]);
 
@@ -249,6 +247,11 @@ export class EndnoteShapeDialog extends ModalDialog {
     this.marginBottomInput.value = String(hwpToMm(this.settings.separatorMarginBottom || 0));
     this.setNumberingRadio(normalizeEndnoteNumbering(this.settings.numbering));
     this.setPlacementRadio(normalizeEndnotePlacement(this.settings.placement));
+    this.contentNumberSmall.checked = this.settings.numberCodeSuperscript === true;
+    this.contentNumberNormal.checked = !this.contentNumberSmall.checked;
+    const numberSupported = this.settings.numberCodeSuperscriptRenderingSupported === true;
+    this.contentNumberSmall.disabled = !numberSupported;
+    this.contentNumberNormal.disabled = !numberSupported;
     this.updateSeparatorEnabled();
   }
 
@@ -332,11 +335,11 @@ export class EndnoteShapeDialog extends ModalDialog {
 
   private contentNumberGroup(): HTMLElement {
     const group = this.group('미주 내용 번호 속성');
-    const normal = this.radio(`endnote-content-number-${this.radioNameSuffix}`, 'normal');
-    const small = this.radio(`endnote-content-number-${this.radioNameSuffix}`, 'small');
+    const normal = this.contentNumberNormal = this.radio(`endnote-content-number-${this.radioNameSuffix}`, 'normal');
+    const small = this.contentNumberSmall = this.radio(`endnote-content-number-${this.radioNameSuffix}`, 'small');
     normal.checked = true;
     normal.defaultChecked = true;
-    small.disabled = true;
+    normal.disabled = small.disabled = this.settings?.numberCodeSuperscriptRenderingSupported !== true;
     group.append(this.radioRow(normal, '보통'), this.radioRow(small, '작게'));
     return group;
   }

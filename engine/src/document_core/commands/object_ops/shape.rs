@@ -3260,6 +3260,7 @@ impl DocumentCore {
                 "\"separatorLineWidth\":{},",
                 "\"separatorColor\":\"{}\",",
                 "\"numberCodeSuperscript\":{},",
+                "\"numberCodeSuperscriptRenderingSupported\":true,",
                 "\"printInlineAfterText\":{},",
                 "\"numbering\":\"{}\",",
                 "\"placement\":\"{}\"",
