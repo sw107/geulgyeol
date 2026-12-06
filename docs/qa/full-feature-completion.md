@@ -24,6 +24,8 @@
 
 현재 제품 진입점에서 로컬 import로 도달하는 248개 모듈 중 frozen `src/hwpctl` 모듈은 0개다. `page.ts`·`table.ts`의 사용하지 않는 stub helper와 동적으로 활성화되는 컨트롤은 추가 미구현 명령으로 세지 않았다. 공개 beta.1과 개발 패키지 beta.3의 차이도 배포 단계 확인 없이 결함으로 단정하지 않았다.
 
+후속 수용 목록은 현재 명령 194개를 67개 행동 묶음의 고유 주 소유자에, UI 표면 306개를 그 별칭에 대응했다. 기존 25개 공백·15개 경계와 정확한 PR121–135 근거도 연결했다. 이는 목록의 누락·중복 확인이며 제품 시험 통과가 아니다. 탭 47개·도달 가능한 단일 패널 36개·교차 범위 9개, 총 92개 위치의 세부 수용 분류가 남는다. 미구현 기능 92개라는 뜻도, 67개가 확정된 완료율 분모라는 뜻도 아니다. 로컬 `.qa-artifacts/full-feature-goal/acceptance-ledger-dec06/VALIDATION-SUMMARY.json`과 각 criterion/미분류 슬롯을 기준으로 분모를 보완하며 전체 퍼센트는 계속 미산정이다.
+
 ## 병렬 작업과 남은 공백
 
 다음은 확인한 공백과 제한이다. 행 수는 같은 크기의 작업 수나 남은 전체 기능 수를 뜻하지 않는다. 경계 확대는 기존 지원 동작의 보존 근거를 먼저 확보하고 작은 단위로 진행한다.
@@ -65,8 +67,13 @@
 | [홀짝 쪽 테두리/배경 PR 130](https://github.com/sw107/geulgyeol/pull/130) | `8f3d388ee8ab7bc5fcb13d801c7b64f9d311e042` | PR127 위 stacked Draft. 집중 14/14·native 재열기 30회·WASM 6회·UI 빌드·독립 검토 통과. 변경한 양쪽은 알려진 홀짝 설정 전체를 바꾸며 무변경/개별 반대쪽은 보존. 실기 한컴/GUI 미검증 |
 | [단색 그림 네온 PR 131](https://github.com/sw107/geulgyeol/pull/131) | `cf2bd4d493e942fc2f8a1efb571d0c24d1f24731` | Draft. JS/실제 CPU CanvasKit 17/17·기존 캡션 22/22·대화상자/이력 WASM 4/4·native wire/양형식·UI 빌드·독립 검토 통과. 정상 본문 단일 내장 floating 비회전 그림 범위. 회전/인라인 전환 전 효과 제거 필요, 다른 효과·GUI 미완료 |
 | [표/셀 선형 배경 PR 132](https://github.com/sw107/geulgyeol/pull/132) | `e4083d02494168681791794352087a762b71fb57` | PR127 위 stacked Draft. 집중 10/10·native 셀 6/쪽 6·기존 쪽 집중 8/8(실제 WASM 포함)·UI 빌드·독립 검토 통과. root 표 전체/단일·병합 셀, cellzone 없는 범위. 다중/중첩·고급 채우기·GUI 미완료 |
+| [그림 네온 회전/인라인 유지 PR 133](https://github.com/sw107/geulgyeol/pull/133) | `5074634e01fef402808d23ce8b7848075f84c92f` | PR131 위 stacked Draft. native 4변환·양형식/공개 저장 어댑터·Undo/Redo, 실제 WASM 이력 5/5·CPU CanvasKit 1/1(4변환)·기존 JS 17/17·TypeScript 통과. 독립 실제 WASM/CPU 6/6, skip 0. 변환 후 authoring은 제한하며 원위치 복귀 후 편집 가능. HWPX 회전/인라인 캡션 위치 차이는 같은 no-glow baseline에도 존재하는 미완료, 실제 GUI/한컴 미검증 |
+| [첫쪽 테두리/배경 표시 PR 134](https://github.com/sw107/geulgyeol/pull/134) | `070441728747caab5b49017da9cb63937c7775f7` | PR130 위 stacked Draft. native 재열기 41회·실제 WASM 22회·집중 19/19·TypeScript/UI 빌드, 독립 19/19와 소스/산출물 해시 검토 통과. 표시 범위는 구역 공통·실제 첫 물리 쪽 기준이며 표시만 바꾸면 브러시/홀짝 슬롯을 보존. 표준 HIDE_FIRST 출력과 기존 alias 입력 지원. GUI/한컴 실기는 미검증이며 모순 flags의 HWPX 완전 왕복은 미지원 |
+| [수식 바깥 여백 PR 135](https://github.com/sw107/geulgyeol/pull/135) | `9ab95366029ed362afd632a4174cb8478d24dcfd` | Draft. native 7/7·실제 WASM/UI 11/11·관련 5/5·TypeScript/UI 빌드, 독립 11/11·실제 paint·후보 해시 검토 통과. 일반 본문 인라인 저술, 크기/미편집 반올림 값 보존. 유효한 기존 여백 렌더도 셀/미주/표 캡션 공통 경로에 반영하며 기본 좌우 56HU씩의 advance가 의도적으로 늘어남. 일반 크기의 여백0 동일성·큰 기하의 i64 계산 차이·각주 fixture paint 한계는 QA에 명시. 자식 문맥 저술/GUI는 미완료 |
 
 위 시험 수는 각 후보의 기록이며 합산해 제품 완료율로 쓰지 않는다. 현재 SDK 사본에서 얻은 성공은 새 엔진 소스와 바이너리의 일치를 증명하지 않는다. 엔진 변경 시 별도 식별자와 새 검증이 필요하다.
+
+후속 사이드 캡션 내용 편집은 미커밋 개발·검토 중이다. 첫 후보의 포인터/번호 표시 회귀와 HWPX 재열기 후 시각적 줄 이동 문제를 집중 검사에서 확인해 수정하고 있으며, 기존 이력 검사 통과만으로 완료 처리하지 않는다. 도형 그림자 투명도도 별도 worktree에서 구현·독립 검토 중이다. 라운드3 전체 통합 후보는 최종 캡션 패치 승인 전 빌드하지 않았다. 이전 라운드2 통합 성공을 이 새 후보의 통과로 전용하지 않는다. PR133–135의 원격 head·Draft 상태는 확인했으며 보고된 CI 검사는 없어서 CI 통과로 집계하지 않았다.
 
 ## 보류와 작업 방식
 
