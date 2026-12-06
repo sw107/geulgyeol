@@ -37,7 +37,7 @@
 | 쪽 테두리/배경 | 그러데이션·그림, 홀짝/첫 쪽 변형, 머리말/꼬리말 포함 옵션 제한 | 변형별 적용 범위와 기존 배경 보존, 저장/재열기 |
 | 표/셀 배경 | 그러데이션·그림 authoring 제한 | 셀/표 범위 구분, 병합·기존 배경 보존, 저장/재열기 |
 | 개체 변환 | 개체 skew, 표 회전/skew 제한 | 행렬·위치·크기 보존. 일반 그림 회전 성공을 다른 개체 지원으로 확대 해석하지 않음 |
-| 수식 속성 | 기본 geometry·여백/캡션 탭 읽기 전용 | 속성별 apply·조판·undo/redo·보존. 기존 글꼴/크기/색/기준선 편집과 구분 |
+| 수식 속성 | 여백/캡션·배치 탭의 지원 공백, 폭/높이 authoring 의도는 미확정 | 속성별 apply·조판·undo/redo·보존. 기존 글꼴/크기/색/기준선 편집과 구분. W/H readonly만으로 새 수동 변형을 요구로 채택하지 않음 |
 | 글상자 | 세로쓰기·영문 방향·한줄·필드명·폼 속성 제한 | 속성별 엔진 반영과 문서 보존 |
 | 도형 채우기 | 그림 채우기 authoring 제한 | 이미지 저장소·참조·렌더링·양형식 보존 |
 | 개체 부가 속성 | 캡션 한줄, 호 경계선, 선 투명도/안쪽선, 그림자 투명도, 그림 반전 일부 제한 | 해당 값이 실제로 적용되는지 검증하고 기존 선·그림자 동작 보존 |
@@ -65,17 +65,19 @@
 | [미주 내용 번호 작게 PR 128](https://github.com/sw107/geulgyeol/pull/128) | `046f1edd8161dda1623af0db8314ded426e6440c` | Draft. UI 7/7·native 재열기 12회·새 WASM 재열기 4회·undo/redo·실제 번호 크기/기준선·UI 빌드·독립 검토 통과. 실제 Electron 대화상자·앱 Undo·native 저장 미검증 |
 | [인쇄 SVG 공백 보존 PR 129](https://github.com/sw107/geulgyeol/pull/129) | `03d494212c95311b9d8a3afc03fa00502573f328` | Draft. Print에만 공백·탭 보존. native 새 4/관련 기존 10·새 WASM/XML 9사례와 독립 9사례 통과. 다른 프로필·비공백 출력 보존. 실제 PDF 검색/복사·읽기 순서·픽셀·GUI 미검증 |
 | [홀짝 쪽 테두리/배경 PR 130](https://github.com/sw107/geulgyeol/pull/130) | `8f3d388ee8ab7bc5fcb13d801c7b64f9d311e042` | PR127 위 stacked Draft. 집중 14/14·native 재열기 30회·WASM 6회·UI 빌드·독립 검토 통과. 변경한 양쪽은 알려진 홀짝 설정 전체를 바꾸며 무변경/개별 반대쪽은 보존. 실기 한컴/GUI 미검증 |
-| [단색 그림 네온 PR 131](https://github.com/sw107/geulgyeol/pull/131) | `cf2bd4d493e942fc2f8a1efb571d0c24d1f24731` | Draft. JS/실제 CPU CanvasKit 17/17·기존 캡션 22/22·대화상자/이력 WASM 4/4·native wire/양형식·UI 빌드·독립 검토 통과. 정상 본문 단일 내장 floating 비회전 그림 범위. 회전/인라인 전환 전 효과 제거 필요, 다른 효과·GUI 미완료 |
+| [단색 그림 네온 PR 131](https://github.com/sw107/geulgyeol/pull/131) | `43ad506524dbabecb4ace0fca056ff3b611316d6` | Draft. 원기능 `cf2bd4d…`과 JS/실제 CPU CanvasKit 17/17·기존 캡션 22/22·대화상자/이력 WASM 4/4·native wire/양형식·UI 빌드·독립 검토 통과. 정상 본문 단일 내장 floating 비회전 그림 범위. PR133 전에는 회전/인라인 전 효과 제거가 필요. 현재 head의 후속은 constructor 기본 배열을 검사 fixture에 추가한 test-only 변경이며 제품/엔진은 같음. 다른 효과·GUI 미완료 |
 | [표/셀 선형 배경 PR 132](https://github.com/sw107/geulgyeol/pull/132) | `e4083d02494168681791794352087a762b71fb57` | PR127 위 stacked Draft. 집중 10/10·native 셀 6/쪽 6·기존 쪽 집중 8/8(실제 WASM 포함)·UI 빌드·독립 검토 통과. root 표 전체/단일·병합 셀, cellzone 없는 범위. 다중/중첩·고급 채우기·GUI 미완료 |
 | [그림 네온 회전/인라인 유지 PR 133](https://github.com/sw107/geulgyeol/pull/133) | `5074634e01fef402808d23ce8b7848075f84c92f` | PR131 위 stacked Draft. native 4변환·양형식/공개 저장 어댑터·Undo/Redo, 실제 WASM 이력 5/5·CPU CanvasKit 1/1(4변환)·기존 JS 17/17·TypeScript 통과. 독립 실제 WASM/CPU 6/6, skip 0. 변환 후 authoring은 제한하며 원위치 복귀 후 편집 가능. HWPX 회전/인라인 캡션 위치 차이는 같은 no-glow baseline에도 존재하는 미완료, 실제 GUI/한컴 미검증 |
 | [첫쪽 테두리/배경 표시 PR 134](https://github.com/sw107/geulgyeol/pull/134) | `070441728747caab5b49017da9cb63937c7775f7` | PR130 위 stacked Draft. native 재열기 41회·실제 WASM 22회·집중 19/19·TypeScript/UI 빌드, 독립 19/19와 소스/산출물 해시 검토 통과. 표시 범위는 구역 공통·실제 첫 물리 쪽 기준이며 표시만 바꾸면 브러시/홀짝 슬롯을 보존. 표준 HIDE_FIRST 출력과 기존 alias 입력 지원. GUI/한컴 실기는 미검증이며 모순 flags의 HWPX 완전 왕복은 미지원 |
 | [수식 바깥 여백 PR 135](https://github.com/sw107/geulgyeol/pull/135) | `9ab95366029ed362afd632a4174cb8478d24dcfd` | Draft. native 7/7·실제 WASM/UI 11/11·관련 5/5·TypeScript/UI 빌드, 독립 11/11·실제 paint·후보 해시 검토 통과. 일반 본문 인라인 저술, 크기/미편집 반올림 값 보존. 유효한 기존 여백 렌더도 셀/미주/표 캡션 공통 경로에 반영하며 기본 좌우 56HU씩의 advance가 의도적으로 늘어남. 일반 크기의 여백0 동일성·큰 기하의 i64 계산 차이·각주 fixture paint 한계는 QA에 명시. 자식 문맥 저술/GUI는 미완료 |
-| [도형 그림자 투명도 PR 136](https://github.com/sw107/geulgyeol/pull/136) | `527e75b9739e1e895b7fefa391463d48b0e57f1f` | Draft. 새 in-memory 독립 11/11·native 256-byte 왕복/8입력·실제 dialog/history/공개 양형식 adapter·CPU CanvasKit·TypeScript/UI 빌드 통과. canonical root 사각형·type1·none/단순 solid fill 범위. 원래 HU/색 flags/미편집 fill을 보존하며 새 SVG 그림자 연결. 정규화는 기존 reader와의 내부 계약으로 한컴 fidelity를 보증하지 않음. 과거 색상 검사에서 자체 임시파일 정리가 실행된 사실을 QA에 공개하고 추가 실행에서 제외. GUI/PDF/한컴 미검증 |
+| [도형 그림자 투명도 PR 136](https://github.com/sw107/geulgyeol/pull/136) | `9d658314524b93c301ec72abadc9ab9fa39a62c6` | Draft. 원기능 `527e75b…`의 새 in-memory 독립 11/11·native 256-byte 왕복/8입력·실제 dialog/history/공개 양형식 adapter·CPU CanvasKit·TypeScript/UI 빌드 통과. 후속은 통합 속성창의 실제 네온 helper를 검사 loader에 연결하며 원래 검사 본문/엔진은 유지, 직접 11/11 재확인. canonical root 사각형·type1·none/단순 solid fill 범위. 원래 HU/색 flags/미편집 fill 보존. 정규화는 내부 reader 계약이며 한컴 fidelity를 보증하지 않음. 과거 자체 임시파일 정리 실행을 공개하고 추가 실행에서 제외. GUI/PDF/한컴 미검증 |
 | [떠 있는 좌우 캡션 내용 편집 PR 137](https://github.com/sw107/geulgyeol/pull/137) | `ad02e8e1aacab3ce90635913c566e59a41470cf5` | PR126 위 stacked Draft. 새 실제 편집/이동 13/13·기존 위치/서식 109/109·native 9/9·history 19작업/76저장/91 UndoRedo쌍·양형식/TypeScript/UI 빌드, 독립 13/13·후보 해시 검토 통과. 포인터/번호 표시와 HWPX 재열기 후 Home 원점 이동을 수정하고 같은 재현으로 확인. 단일 root 비회전 floating·단순 텍스트·첫 문단 소유 번호 최대1개 범위. 인라인/복잡 문맥·GUI/물리 IME는 미완료 |
+| [호 경계선 선택 PR 138](https://github.com/sw107/geulgyeol/pull/138) | `3b7b70bfce74a6766732cee524ab09e77339b3bb` | PR136 위 stacked Draft. 열린 호/부채꼴/활모양0/1/2 authoring 연결. 집중/독립 19/19·native 비정형 축/전체 모델·실제 SVG/CPU·양형식/history·TypeScript/UI 빌드·후보 해시 검토 통과. 단일 root floating 비회전/비반전 identity Arc 범위, 원래 축·각도·크기·서식을 보존. 실제 GUI/한컴/PDF는 미검증 |
+| [쪽 테두리 머리말/꼬리말 포함 PR 139](https://github.com/sw107/geulgyeol/pull/139) | `bd113fb2282499bbbe723982784de0f8510dcdf1` | PR134 위 stacked Draft. 독립 24/24·후보 연결 TypeScript·BFID0 조합4/양형식8재열기, native30/기존41·30·별도 실제40재열기/8snapshot쌍·UI 빌드 통과. 쪽 기준의 기존 예약영역으로 border/BORDER fill만 확장, 본문/HF 내용·배치·캐럿·쪽수 보존. basis+HF 등 metadata만 편집해도 기본 선이 생기던 P2 수정. 용지 기준 flags는 보존하며 포함 UI 비활성. GUI/한컴 픽셀 동일성 미검증 |
 
 위 시험 수는 각 후보의 기록이며 합산해 제품 완료율로 쓰지 않는다. 현재 SDK 사본에서 얻은 성공은 새 엔진 소스와 바이너리의 일치를 증명하지 않는다. 엔진 변경 시 별도 식별자와 새 검증이 필요하다.
 
-라운드3의 PR133–137 정확한 패치를 별도 로컬 통합 worktree에 모았다. 전체 통합 엔진의 빌드·집중 검증은 구성 요소별 결과와 별도로 기록하며, 이전 라운드2 통합 성공을 새 후보의 통과로 전용하지 않는다. 다섯 PR의 원격 head·Draft 상태는 확인했으며 보고된 CI 검사는 없어서 CI 통과로 집계하지 않았다. 다음 호 경계선 선택 UI는 PR136의 공통 form 보존 helper를 재사용하는 별도 stacked worktree에서 구현·독립 검토 중이며 완료로 집계하지 않는다.
+라운드3의 PR133–137을 별도 로컬 통합 worktree에서 빌드·검증했다. 선택 검사184개·TypeScript/UI 빌드·실제 복합 문서의 캡션/네온/firstOnly·양형식/UndoRedo가 통과했다. 처음 발견한 source-test loader 결합 실패는 원래 로그를 보존하고 실제 helper로 연결한 뒤 직접11개 검사로 해소했다. 이11개는184개에 중복 추가하지 않는다. 원래 freeze/빌드/사후 불변 증거와 검사 코드만 바뀐 후속 검증 단계를 분리했고 제품 코드·엔진 재빌드는 없었다. 통합 WASM은 `7e2b06702da6c06e74eb9846a34d9581ea6bd509b885ec7628d7e2930c6aaf17`이다. PR138·139는 별도 후보에서 검증됐으며 다음 독립 worktree에서 함께 통합 검증 중이다. 일곱 draft의 원격 head는 확인했으며 CI 검사는 보고되지 않아 통과로 집계하지 않는다. 글상자 세로쓰기를 구현·검토 중이며 수식 크기는 미구현 authoring과 의도적 readonly 표시를 먼저 구분하고 있다. 둘 다 완료로 집계하지 않는다.
 
 ## 보류와 작업 방식
 
@@ -84,3 +86,7 @@
 - Native 오류 경계·atomic-field-fill·실패 입력 재현과 후속 복구는 별도 플랫폼 차단으로 보류한다. 정상 기능 개발에 옮기거나 우회하지 않는다.
 - 사용자 원본·기존 checkout/변경·SDK·검증 증거와 PR 96 권리 보류 자료를 보존한다. 권리 보류 자료를 가져오지 않는다.
 - 설치 앱 교체·배포·릴리스·파일 삭제·새 도구 설치는 하지 않는다. 보류 항목이 있어도 독립적으로 진행 가능한 구현·검증을 계속한다.
+
+라운드4는 PR138·139를 앞선 통합에 더한 별도 worktree에서 고유 집중197개·TypeScript/UI 빌드·HF/캡션/네온/이력/양형식 계약을 통과했다. 통합 WASM은 `3f73ec7fd4a8e90b33c64d27ce788109bcd5f62932a4db09154ce19b0614ca9d`다. Arc control을 읽는 검사 fixture의 constructor 기본 배열 누락은 원래 실패·adapter 증거를 보존하고 PR131 test-only 후속으로 보완한 뒤 원래 source6검사를 직접 재확인했다. 이6개는197에 중복 추가하지 않으며 엔진 재빌드는 없었다. `.qa-artifacts/editor-features-round4-integration/aggregate.test-followup.json`에 초기/후속 단계와 불변 증거를 구분한다. 통합 소스는 미커밋 로컬 검증 상태이며 main 반영·배포·GUI 확인을 뜻하지 않는다.
+
+47탭·36단일 패널의 소스 대응을 보완했고, 미확정 binding147곳 중130곳의 값 적용/alias/readonly 경로를 설명했다. 나머지17곳은 cutoff의 capture 마지막 경계이며17기능 gap으로 세지 않는다. 문서113줄은 현 요구8·과거 근거46·범위26·제목/설명31·채택 범위 미확정2로 구분해 과거 검증을 최신 pass로 전용하지 않았다. 호환 사례 범위·형식/플랫폼 계약·기준별 현재 증거/가중치가 남아 전체 퍼센트는 계속 미산정이다. 수식 W/H 수동 편집은 의도 미확정으로 재분류했고 새 Ystretch는 추가하지 않았다. 현재 두 독립 구현은 글상자 세로쓰기와 그림 테두리 투명도다.
