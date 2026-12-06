@@ -70,10 +70,12 @@
 | [그림 네온 회전/인라인 유지 PR 133](https://github.com/sw107/geulgyeol/pull/133) | `5074634e01fef402808d23ce8b7848075f84c92f` | PR131 위 stacked Draft. native 4변환·양형식/공개 저장 어댑터·Undo/Redo, 실제 WASM 이력 5/5·CPU CanvasKit 1/1(4변환)·기존 JS 17/17·TypeScript 통과. 독립 실제 WASM/CPU 6/6, skip 0. 변환 후 authoring은 제한하며 원위치 복귀 후 편집 가능. HWPX 회전/인라인 캡션 위치 차이는 같은 no-glow baseline에도 존재하는 미완료, 실제 GUI/한컴 미검증 |
 | [첫쪽 테두리/배경 표시 PR 134](https://github.com/sw107/geulgyeol/pull/134) | `070441728747caab5b49017da9cb63937c7775f7` | PR130 위 stacked Draft. native 재열기 41회·실제 WASM 22회·집중 19/19·TypeScript/UI 빌드, 독립 19/19와 소스/산출물 해시 검토 통과. 표시 범위는 구역 공통·실제 첫 물리 쪽 기준이며 표시만 바꾸면 브러시/홀짝 슬롯을 보존. 표준 HIDE_FIRST 출력과 기존 alias 입력 지원. GUI/한컴 실기는 미검증이며 모순 flags의 HWPX 완전 왕복은 미지원 |
 | [수식 바깥 여백 PR 135](https://github.com/sw107/geulgyeol/pull/135) | `9ab95366029ed362afd632a4174cb8478d24dcfd` | Draft. native 7/7·실제 WASM/UI 11/11·관련 5/5·TypeScript/UI 빌드, 독립 11/11·실제 paint·후보 해시 검토 통과. 일반 본문 인라인 저술, 크기/미편집 반올림 값 보존. 유효한 기존 여백 렌더도 셀/미주/표 캡션 공통 경로에 반영하며 기본 좌우 56HU씩의 advance가 의도적으로 늘어남. 일반 크기의 여백0 동일성·큰 기하의 i64 계산 차이·각주 fixture paint 한계는 QA에 명시. 자식 문맥 저술/GUI는 미완료 |
+| [도형 그림자 투명도 PR 136](https://github.com/sw107/geulgyeol/pull/136) | `527e75b9739e1e895b7fefa391463d48b0e57f1f` | Draft. 새 in-memory 독립 11/11·native 256-byte 왕복/8입력·실제 dialog/history/공개 양형식 adapter·CPU CanvasKit·TypeScript/UI 빌드 통과. canonical root 사각형·type1·none/단순 solid fill 범위. 원래 HU/색 flags/미편집 fill을 보존하며 새 SVG 그림자 연결. 정규화는 기존 reader와의 내부 계약으로 한컴 fidelity를 보증하지 않음. 과거 색상 검사에서 자체 임시파일 정리가 실행된 사실을 QA에 공개하고 추가 실행에서 제외. GUI/PDF/한컴 미검증 |
+| [떠 있는 좌우 캡션 내용 편집 PR 137](https://github.com/sw107/geulgyeol/pull/137) | `ad02e8e1aacab3ce90635913c566e59a41470cf5` | PR126 위 stacked Draft. 새 실제 편집/이동 13/13·기존 위치/서식 109/109·native 9/9·history 19작업/76저장/91 UndoRedo쌍·양형식/TypeScript/UI 빌드, 독립 13/13·후보 해시 검토 통과. 포인터/번호 표시와 HWPX 재열기 후 Home 원점 이동을 수정하고 같은 재현으로 확인. 단일 root 비회전 floating·단순 텍스트·첫 문단 소유 번호 최대1개 범위. 인라인/복잡 문맥·GUI/물리 IME는 미완료 |
 
 위 시험 수는 각 후보의 기록이며 합산해 제품 완료율로 쓰지 않는다. 현재 SDK 사본에서 얻은 성공은 새 엔진 소스와 바이너리의 일치를 증명하지 않는다. 엔진 변경 시 별도 식별자와 새 검증이 필요하다.
 
-후속 사이드 캡션 내용 편집은 미커밋 개발·검토 중이다. 첫 후보의 포인터/번호 표시 회귀와 HWPX 재열기 후 시각적 줄 이동 문제를 집중 검사에서 확인해 수정하고 있으며, 기존 이력 검사 통과만으로 완료 처리하지 않는다. 도형 그림자 투명도도 별도 worktree에서 구현·독립 검토 중이다. 라운드3 전체 통합 후보는 최종 캡션 패치 승인 전 빌드하지 않았다. 이전 라운드2 통합 성공을 이 새 후보의 통과로 전용하지 않는다. PR133–135의 원격 head·Draft 상태는 확인했으며 보고된 CI 검사는 없어서 CI 통과로 집계하지 않았다.
+라운드3의 PR133–137 정확한 패치를 별도 로컬 통합 worktree에 모았다. 전체 통합 엔진의 빌드·집중 검증은 구성 요소별 결과와 별도로 기록하며, 이전 라운드2 통합 성공을 새 후보의 통과로 전용하지 않는다. 다섯 PR의 원격 head·Draft 상태는 확인했으며 보고된 CI 검사는 없어서 CI 통과로 집계하지 않았다. 다음 호 경계선 선택 UI는 PR136의 공통 form 보존 helper를 재사용하는 별도 stacked worktree에서 구현·독립 검토 중이며 완료로 집계하지 않는다.
 
 ## 보류와 작업 방식
 
