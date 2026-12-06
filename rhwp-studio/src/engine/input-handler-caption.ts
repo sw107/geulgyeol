@@ -27,10 +27,28 @@ function target(h: any): boolean {
 }
 export function isEditing(this: any): boolean { return target(this); }
 function fail(): void { showToast({ message: '이 그림 캡션 범위는 편집할 수 없습니다.' }); }
+/** Reuse the inline editor only after the current engine accepts a side caption. */
+export function entryOffset(this: any, sec: number, para: number, ci: number, offset: number): number | null {
+  let props;
+  try { props = this.wasm.getPictureProperties(sec, para, ci); } catch { return offset; }
+  const side = props.captionDirection === 'Left' || props.captionDirection === 'Right';
+  try {
+    const info = this.wasm.getPictureCaptionEditInfo(sec, para, ci);
+    if (side && (this.editMode !== 'normal' || this.cursor.isInHeaderFooter() || this.cursor.isInFootnote()
+      || info.sideTextEditingSupported !== true)) throw Error('Unsupported side caption entry');
+    return Math.max(offset, info.paragraphs[0].editFrom);
+  } catch {
+    if (side) { fail(); return null; }
+    return offset;
+  }
+}
+
 function plan(h: any, action: Action, text: string): Plan | null {
   const p = h.cursor.getPosition();
   if (h.editMode !== 'normal' || p.cellIndex !== 0 || p.cellPath?.length) throw Error('Unsupported caption context');
   const info = h.wasm.getPictureCaptionEditInfo(p.sectionIndex, p.parentParaIndex, p.controlIndex);
+  const pictureProps = h.wasm.getPictureProperties(p.sectionIndex, p.parentParaIndex, p.controlIndex);
+  if ((pictureProps.captionDirection === 'Left' || pictureProps.captionDirection === 'Right') && info.sideTextEditingSupported !== true) throw Error('Unsupported side caption engine');
   const selection = h.cursor.getSelectionOrdered();
   let start = { ...(selection?.start ?? p) }, end = { ...(selection?.end ?? p) };
   if (!same(start, end)) throw Error('Caption selection crosses containers');

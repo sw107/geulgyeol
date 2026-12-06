@@ -124,6 +124,7 @@ fn find_cursor_in_cell_node(
     cp_idx: usize,
     offset: usize,
     page_index: u32,
+    side_caption_numbers: bool,
 ) -> Option<CellCursorHit> {
     use crate::renderer::layout::compute_char_positions;
     use crate::renderer::render_tree::RenderNodeType;
@@ -145,7 +146,9 @@ fn find_cursor_in_cell_node(
 
             if offset >= char_start && offset <= char_start + char_count {
                 let local_offset = offset - char_start;
-                let positions = if text_run.char_overlap.is_some() && char_count == 1 {
+                let positions = if side_caption_numbers && text_run.text == "\u{2007}" && text_run.display_text.is_some() {
+                    vec![0.0, node.bbox.width]
+                } else if text_run.char_overlap.is_some() && char_count == 1 {
                     vec![0.0, node.bbox.width]
                 } else {
                     compute_char_positions(&text_run.text, &text_run.style)
@@ -179,6 +182,7 @@ fn find_cursor_in_cell_node(
             cp_idx,
             offset,
             page_index,
+            side_caption_numbers,
         ) {
             return Some(hit);
         }
@@ -1779,6 +1783,8 @@ impl DocumentCore {
             // 셀/글상자 컨텍스트 (본문 텍스트는 None)
             cell_context: Option<CellContext>,
             is_textbox: bool,
+            is_picture_caption: bool,
+            number_placeholder: bool,
             // 소속 칼럼 인덱스 (다단 지원)
             column_index: Option<u16>,
             // 소속 표 RenderNode id. 중첩 표에서 같은 cell_index가 반복되므로
@@ -2041,6 +2047,8 @@ impl DocumentCore {
                             bbox_h: node.bbox.height,
                             cell_context,
                             is_textbox: false,
+                            is_picture_caption: false,
+                            number_placeholder: text_run.text == "\u{2007}" && text_run.display_text.is_some(),
                             column_index: col,
                             table_id: current_table_id,
                         });
@@ -2130,7 +2138,9 @@ impl DocumentCore {
                         )
                     })
                     .collect();
-                let cell_path = format!(",\"cellPath\":[{}]", path_entries.join(","));
+                let cell_path = if run.is_picture_caption { String::new() } else {
+                    format!(",\"cellPath\":[{}]", path_entries.join(","))
+                };
                 if let Some(outer) = outer {
                     format!("{{{},\"parentParaIndex\":{},\"controlIndex\":{},\"cellIndex\":{},\"cellParaIndex\":{}{}{}{}}}",
                         base, ctx.parent_para_index, outer.control_index, outer.cell_index, outer.cell_para_index,
@@ -2173,7 +2183,9 @@ impl DocumentCore {
             x: f64,
             y: f64,
         ) -> bool {
-            if !run.is_textbox {
+            // Caption text sits outside the picture, so its own run bbox is the
+            // hit boundary; it has no shape-textbox rectangle to constrain it.
+            if !run.is_textbox || run.is_picture_caption {
                 return true;
             }
             let Some(ctx) = run.cell_context.as_ref() else {
@@ -2333,6 +2345,9 @@ impl DocumentCore {
             }
         }
 
+        // Keep simple supported root side captions on the existing flat caption
+        // editor axis; table paths otherwise route pointer edits to table code.
+        let mut side_caption_hosts = std::collections::HashMap::new();
         // is_textbox 정확 판별: document의 실제 컨트롤 타입으로 재확인
         for run in &mut runs {
             if let Some(ref ctx) = run.cell_context {
@@ -2349,7 +2364,18 @@ impl DocumentCore {
                         .and_then(|p| p.controls.get(outer.control_index))
                         .map(|c| matches!(c, Control::Shape(_)))
                         .unwrap_or(false);
-                    run.is_textbox = is_shape;
+                    let side_caption = ctx.path.len() == 1 && *side_caption_hosts.entry((run.section_index, ctx.parent_para_index, outer.control_index))
+                        .or_insert_with(|| {
+                            let side = self.document.sections.get(run.section_index)
+                                .and_then(|s| s.paragraphs.get(ctx.parent_para_index))
+                                .and_then(|p| p.controls.get(outer.control_index))
+                                .is_some_and(|c| matches!(c, Control::Picture(pic) if pic.caption.as_ref().is_some_and(|cap|
+                                    matches!(cap.direction, crate::model::shape::CaptionDirection::Left | crate::model::shape::CaptionDirection::Right))));
+                            side && self.get_picture_caption_edit_info_native(run.section_index, ctx.parent_para_index, outer.control_index).is_ok()
+                        });
+                    run.is_picture_caption = side_caption;
+                    if side_caption && run.number_placeholder { run.char_positions = vec![0.0, run.bbox_w]; }
+                    run.is_textbox = is_shape || side_caption;
                 } else {
                     run.is_textbox = false;
                 }
@@ -2616,11 +2642,16 @@ impl DocumentCore {
         let mut hit_cell: Option<(usize, usize)> = None;
         let mut hit_cell_area: Option<i64> = None;
         for (i, run) in runs.iter().enumerate() {
+            // Supported caption carets retain fractional endpoints beyond a
+            // pixel-snapped run bbox; include those and public rect precision.
+            let endpoint = if run.is_picture_caption { run.char_positions.last().copied().unwrap_or(0.0) } else { 0.0 };
+            let hit_right = run.bbox_x + run.bbox_w.max(endpoint);
+            let precision = if run.is_picture_caption { 0.1 } else { 0.0 };
             if !text_run_hit_allowed_by_textbox_bbox(run, &textbox_bboxes, x, y) {
                 continue;
             }
-            if x >= run.bbox_x
-                && x <= run.bbox_x + run.bbox_w
+            if x >= run.bbox_x - precision
+                && x <= hit_right + precision
                 && y >= run.bbox_y
                 && y <= run.bbox_y + run.bbox_h
             {
@@ -3062,6 +3093,9 @@ impl DocumentCore {
                 cell_para_idx,
                 char_offset,
                 page_num,
+                self.get_picture_caption_edit_info_native(section_idx, parent_para_idx, control_idx).ok()
+                    .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
+                    .is_some_and(|v| v["sideTextEditingSupported"] == true),
             ) {
                 return Ok(format_cursor_rect_json(
                     hit.page_index,
@@ -3598,6 +3632,7 @@ impl DocumentCore {
             cell_para_idx,
             char_offset,
             page_num,
+            false,
         ) {
             return Ok(Hit(format_cursor_rect_json(
                 hit.page_index,

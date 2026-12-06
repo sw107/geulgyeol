@@ -186,6 +186,11 @@ impl DocumentCore {
         cell_para_idx: usize,
         char_offset: usize,
     ) -> Result<String, HwpError> {
+        if cell_idx == 0 {
+            if let Some(paragraph) = self.side_caption_navigation_paragraph(section_idx, parent_para_idx, control_idx, cell_para_idx) {
+                return Self::compute_line_info(&paragraph, char_offset);
+            }
+        }
         let para = self
             .get_cell_paragraph_ref(
                 section_idx,
@@ -387,13 +392,13 @@ impl DocumentCore {
         };
 
         // ═══ PHASE 2: 현재 줄 정보 + 목표 줄 결정 ═══
-        let current_para = self.resolve_paragraph(sec, para, cell_ctx)?;
+        let current_para = self.resolve_navigation_paragraph(sec, para, cell_ctx)?;
         let line_info =
-            Self::compute_line_info_struct(current_para, char_offset).unwrap_or(LineInfoResult {
+            Self::compute_line_info_struct(current_para.as_ref(), char_offset).unwrap_or(LineInfoResult {
                 line_index: 0,
                 line_count: 1,
                 char_start: 0,
-                char_end: navigable_text_len(current_para),
+                char_end: navigable_text_len(current_para.as_ref()),
             });
         let target_line = line_info.line_index as i32 + delta;
 
@@ -419,7 +424,7 @@ impl DocumentCore {
             } else {
                 actual_px
             };
-            let target_range = Self::get_line_char_range(current_para, target_line as usize);
+            let target_range = Self::get_line_char_range(current_para.as_ref(), target_line as usize);
             let hit = self.find_cursor_hit_at_x_on_line(
                 sec,
                 para,
@@ -466,7 +471,8 @@ impl DocumentCore {
                     .and_then(|p| p.controls.get(ci))
                     .map(|c| matches!(c, Control::Shape(_)))
                     .unwrap_or(false);
-            let tb_str = if is_tb { ",\"isTextBox\":true" } else { "" };
+            let side_caption = cei == 0 && self.side_caption_navigation_paragraph(new_pos.0, ppi, ci, cpi).is_some();
+            let tb_str = if is_tb || side_caption { ",\"isTextBox\":true" } else { "" };
             format!(
                 "\"sectionIndex\":{},\"paragraphIndex\":{},\"charOffset\":{},\"parentParaIndex\":{},\"controlIndex\":{},\"cellIndex\":{},\"cellParaIndex\":{}{}",
                 new_pos.0, new_pos.1, new_pos.2, ppi, ci, cei, cpi, tb_str
@@ -497,10 +503,10 @@ impl DocumentCore {
         at_end: bool,
         cell_ctx: Option<(usize, usize, usize, usize)>,
     ) -> Result<String, HwpError> {
-        let current_para = self.resolve_paragraph(sec, para, cell_ctx)?;
-        let line_count = Self::build_line_char_starts(current_para).len().max(1);
+        let current_para = self.resolve_navigation_paragraph(sec, para, cell_ctx)?;
+        let line_count = Self::build_line_char_starts(current_para.as_ref()).len().max(1);
         let target_line = line_index.min(line_count - 1);
-        let target_range = Self::get_line_char_range(current_para, target_line);
+        let target_range = Self::get_line_char_range(current_para.as_ref(), target_line);
         let preferred_x = if at_end { 1.0e12 } else { -1.0e12 };
         let hit =
             self.find_cursor_hit_at_x_on_line(sec, para, cell_ctx, target_range, preferred_x)?;
@@ -520,6 +526,27 @@ impl DocumentCore {
             "{{\"pageIndex\":{},\"x\":{:.1},\"y\":{:.1},\"height\":{:.1}}}",
             page_idx, x, y, height
         ))
+    }
+
+    /// Navigation shares the existing supported side-caption render projection.
+    /// Stored IR stays untouched, including HWPX paragraphs without LINE_SEG.
+    fn side_caption_navigation_paragraph(&self, sec: usize, parent: usize, control: usize, paragraph: usize) -> Option<Paragraph> {
+        let Control::Picture(picture) = self.document.sections.get(sec)?.paragraphs.get(parent)?.controls.get(control)? else { return None; };
+        let caption = picture.caption.as_ref()?;
+        if !matches!(caption.direction, crate::model::shape::CaptionDirection::Left | crate::model::shape::CaptionDirection::Right)
+            || self.get_picture_caption_edit_info_native(sec, parent, control).is_err() { return None; }
+        let styles = crate::renderer::style_resolver::resolve_styles_for_document(&self.document, self.dpi);
+        let projected = crate::renderer::composer::picture_with_reflowed_caption(picture, &styles, self.dpi, true);
+        projected.as_ref().and_then(|p| p.caption.as_ref()).unwrap_or(caption).paragraphs.get(paragraph).cloned()
+    }
+
+    fn resolve_navigation_paragraph(&self, sec: usize, para: usize, cell_ctx: Option<(usize, usize, usize, usize)>) -> Result<std::borrow::Cow<'_, Paragraph>, HwpError> {
+        if let Some((parent, control, 0, paragraph)) = cell_ctx {
+            if let Some(projected) = self.side_caption_navigation_paragraph(sec, parent, control, paragraph) {
+                return Ok(std::borrow::Cow::Owned(projected));
+            }
+        }
+        self.resolve_paragraph(sec, para, cell_ctx).map(std::borrow::Cow::Borrowed)
     }
 
     /// 문단 참조를 얻는다 (본문/셀 통합).
@@ -1508,6 +1535,24 @@ impl DocumentCore {
             .paragraphs
             .get(ppi)
             .ok_or_else(|| HwpError::RenderError("문단 범위 초과".to_string()))?;
+
+        if cei == 0 && self.side_caption_navigation_paragraph(sec, ppi, ci, cpi).is_some() {
+            if let Some(Control::Picture(picture)) = table_para.controls.get(ci) {
+                if let Some(caption) = &picture.caption {
+                    let target = if delta > 0 && cpi + 1 < caption.paragraphs.len() { Some((cpi + 1, false)) }
+                        else if delta < 0 && cpi > 0 { Some((cpi - 1, true)) } else { None };
+                    if let Some((target_para, last)) = target {
+                        let context = Some((ppi, ci, 0, target_para));
+                        let paragraph = self.resolve_navigation_paragraph(sec, target_para, context)?;
+                        let line = if last { Self::build_line_char_starts(paragraph.as_ref()).len().saturating_sub(1) } else { 0 };
+                        let range = Self::get_line_char_range(paragraph.as_ref(), line);
+                        let offset = self.find_char_at_x_on_line(sec, target_para, context, range, preferred_x).unwrap_or(range.0);
+                        return Ok((sec, target_para, offset, context));
+                    }
+                    return self.exit_table_vertical(sec, ppi, delta, preferred_x);
+                }
+            }
+        }
 
         // 글상자인 경우: 문단 간 이동만, 셀 이동 없이 경계에서 본문 탈출
         if let Some(Control::Shape(shape)) = table_para.controls.get(ci) {
