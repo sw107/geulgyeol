@@ -17,7 +17,12 @@ function editableBody(c: EditorContext): boolean {
     && c.inPictureObjectSelection && !c.inCellSelectionMode && !c.inTableObjectSelection;
 }
 
-type PictureCaptionContext = EditorContext & {canSetPictureCaptionPosition?: boolean};
+type PictureCaptionContext = EditorContext & {
+  canSetPictureCaptionPosition?: boolean;
+  canSetPictureSideCaptionPosition?: boolean;
+};
+type CaptionDirection = 'Top' | 'Bottom' | 'Left' | 'Right';
+type CaptionVertAlign = 'Top' | 'Center' | 'Bottom';
 
 /** Shared by current-source menu context and execution; no cached selection state. */
 function supportedTarget(
@@ -33,7 +38,9 @@ function supportedTarget(
     const props = getObjectProps(wasm, ref);
     if (typeof props.hasCaption !== 'boolean' || typeof props.rotationAngle !== 'number'
       || !Number.isFinite(props.rotationAngle) || props.rotationAngle % 360 !== 0
-      || (props.hasCaption && props.captionDirection !== 'Top' && props.captionDirection !== 'Bottom')) return null;
+      || (props.hasCaption && !['Top', 'Bottom', 'Left', 'Right'].includes(props.captionDirection as string))
+      || (props.hasCaption && (props.captionDirection === 'Left' || props.captionDirection === 'Right')
+        && !['Top', 'Center', 'Bottom'].includes(props.captionVertAlign as string))) return null;
     return {ih, ref, props};
   } catch { return null; }
 }
@@ -42,22 +49,38 @@ function supportedTarget(
 export function pictureCaptionAvailability(
   ih: ReturnType<CommandServices['getInputHandler']>, wasm: CommandServices['wasm'],
 ) {
-  return {canSetPictureCaptionPosition: supportedTarget(ih, wasm) !== null};
+  const target = supportedTarget(ih, wasm);
+  return {
+    canSetPictureCaptionPosition: target !== null,
+    // Inline side captions still use the engine's bottom-caption layout path.
+    canSetPictureSideCaptionPosition: target !== null && target.props.treatAsChar === false
+      && target.props.captionSidePositionSupported === true,
+  };
 }
 
 /** Position menus share the existing property setter; snapshots retain removed content. */
-export function pictureCaptionPositionCommand(position: 'Top' | 'Bottom' | null): CommandDef {
+export function pictureCaptionPositionCommand(
+  position: CaptionDirection | null, vertAlign: CaptionVertAlign = 'Top',
+): CommandDef {
+  const side = position === 'Left' || position === 'Right';
+  const suffix = side ? `${position === 'Left' ? 'l' : 'r'}${vertAlign === 'Top' ? 't' : vertAlign === 'Center' ? 'm' : 'b'}`
+    : position === null ? 'none' : position.toLowerCase();
+  const label = side ? `${position === 'Left' ? '왼쪽' : '오른쪽'} ${vertAlign === 'Top' ? '위' : vertAlign === 'Center' ? '가운데' : '아래'}`
+    : position === 'Top' ? '위' : '아래';
   return {
-    id: `insert:caption-${position === null ? 'none' : position.toLowerCase()}`,
-    label: position === null ? '캡션 없음' : `캡션 - ${position === 'Top' ? '위' : '아래'}`,
-    canExecute: c => editableBody(c) && (c as PictureCaptionContext).canSetPictureCaptionPosition === true,
+    id: `insert:caption-${suffix}`,
+    label: position === null ? '캡션 없음' : `캡션 - ${label}`,
+    canExecute: c => editableBody(c) && (c as PictureCaptionContext)[side
+      ? 'canSetPictureSideCaptionPosition' : 'canSetPictureCaptionPosition'] === true,
     execute(services) {
       if (!editableBody(services.getContext())) return;
       const target = supportedTarget(services.getInputHandler(), services.wasm);
-      if (!target) return;
+      if (!target || (side && (target.props.treatAsChar !== false
+        || target.props.captionSidePositionSupported !== true))) return;
       const {ih, ref, props} = target;
       // Preserve pending redo, cursor and selection as well as the undo depth.
-      if (position === null ? !props.hasCaption : props.hasCaption && props.captionDirection === position) return;
+      if (position === null ? !props.hasCaption : props.hasCaption && props.captionDirection === position
+        && (!side || props.captionVertAlign === vertAlign)) return;
       // Object selection can leave the old caret in a cell. Use the selected
       // picture's body anchor, including documents with no adjacent paragraph.
       const anchor = ih.getPositionOutsideSelectedPicture() ?? {
@@ -66,8 +89,8 @@ export function pictureCaptionPositionCommand(position: 'Top' | 'Bottom' | null)
       };
       if (anchor.parentParaIndex !== undefined || anchor.cellPath?.length || anchor.isTextBox) return;
       const patch = position === null ? {hasCaption: false}
-        : props.hasCaption ? {hasCaption: true, captionDirection: position}
-        : {...DEFAULT_PICTURE_CAPTION_PROPS, captionDirection: position};
+        : {...(props.hasCaption ? {} : DEFAULT_PICTURE_CAPTION_PROPS), hasCaption: true,
+          captionDirection: position, ...(side ? {captionVertAlign: vertAlign} : {})};
       let applied = false;
       ih.executeOperation({
         kind: 'command',
@@ -75,7 +98,8 @@ export function pictureCaptionPositionCommand(position: 'Top' | 'Bottom' | null)
           const result = setObjectProps(wasm, ref, patch) as {ok?: boolean} | undefined;
           if (result?.ok !== true) throw new Error('그림 캡션 위치를 적용하지 못했습니다.');
           const after = getObjectProps(wasm, ref);
-          if (after.hasCaption !== (position !== null) || (position !== null && after.captionDirection !== position)) {
+          if (after.hasCaption !== (position !== null) || (position !== null && after.captionDirection !== position)
+            || (side && after.captionVertAlign !== vertAlign)) {
             throw new Error('그림 캡션 위치 변경을 확인하지 못했습니다.');
           }
           applied = true;

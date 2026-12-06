@@ -436,29 +436,44 @@ pub(crate) fn compose_caption_paragraph(para: &Paragraph) -> ComposedParagraph {
     compose_paragraph_impl(para, true)
 }
 
-/// Rebuild missing layout for simple floating picture captions using the same
-/// width and reflow as caption editing. Keep this projection out of stored IR:
-/// synthetic HWPX line segments must continue to be omitted by the writer.
+/// Project simple floating picture captions using their current content width.
+/// Side positions can retain saved lines from an earlier, wider top/bottom
+/// position. Reflow those as well as missing HWPX lines so caption height and
+/// vertical alignment agree before and after reopening. Keep the projection out
+/// of stored IR: HWPX must continue to omit synthetic line segments.
 pub(crate) fn picture_with_reflowed_caption(
     picture: &crate::model::image::Picture,
     styles: &ResolvedStyleSet,
     dpi: f64,
+    allow_side: bool,
 ) -> Option<crate::model::image::Picture> {
     use crate::model::shape::CaptionDirection;
     let caption = picture.caption.as_ref()?;
-    if picture.common.treat_as_char
-        || picture.common.width == 0
-        || !matches!(
-            caption.direction,
-            CaptionDirection::Top | CaptionDirection::Bottom
-        )
+    let side = matches!(
+        caption.direction,
+        CaptionDirection::Left | CaptionDirection::Right
+    );
+    if side
+        && (!allow_side
+            || picture.shape_attr.rotation_angle.rem_euclid(360) != 0
+            || !caption.supports_simple_picture_side_layout())
     {
         return None;
     }
+    let width = if side {
+        caption.width
+    } else {
+        picture.common.width
+    };
+    if picture.common.treat_as_char || width == 0 {
+        return None;
+    }
     let needs_reflow = |p: &Paragraph| {
-        p.line_segs.is_empty()
+        (side || p.line_segs.is_empty())
             && !p.text.is_empty()
-            && p.controls.iter().all(|c| matches!(c, Control::AutoNumber(_)))
+            && p.controls
+                .iter()
+                .all(|c| matches!(c, Control::AutoNumber(_)))
     };
     if !caption.paragraphs.iter().any(needs_reflow) {
         return None;
@@ -466,7 +481,7 @@ pub(crate) fn picture_with_reflowed_caption(
     let mut projected = picture.clone();
     for para in &mut projected.caption.as_mut()?.paragraphs {
         if needs_reflow(para) {
-            let width = hwpunit_to_px(picture.common.width as i32, dpi);
+            let width = hwpunit_to_px(width as i32, dpi);
             let para_style = styles.para_styles.get(para.para_shape_id as usize);
             let margins = para_style
                 .map(|s| s.margin_left + s.margin_right)
