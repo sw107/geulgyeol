@@ -254,7 +254,7 @@ test('production main getContext forwards live caption availability into the rea
     const {getContext} = load(`const {inputHandler,wasm,editMode,canvasView,documentState,
       nestedTableRowAvailability,pictureCaptionAvailability} = imports.boot;\nexport ${main.slice(start, end + 2)}`, {
       boot: {
-        inputHandler: {...f.ih, canInsertTodayDate: () => false, canEditCurrentFormField: () => false,
+        inputHandler: {...f.ih, canInsertTodayDate: () => false, canPastePlainText: () => false, canEditCurrentFormField: () => false,
           hasSelection: () => false, hasCopiedFormat: () => false, isInTable: () => false,
           getCursorPosition: f.pos, getCellTableContext: () => null,
           isInCellSelectionMode: () => false, hasMultiCellSelection: () => false,
