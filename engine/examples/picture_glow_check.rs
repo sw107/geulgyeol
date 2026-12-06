@@ -131,17 +131,15 @@ fn main() {
     assert!(
         layers.contains("\"opacity\":0.7999999970197678") || layers.contains("\"opacity\":0.8")
     );
+    let before_transition = d.save_snapshot_native();
     for transition in [r#"{"rotationAngle":30}"#, r#"{"treatAsChar":true}"#] {
-        assert!(d
-            .set_picture_properties_native(0, 0, ci, transition)
-            .is_err());
+        d.set_picture_properties_native(0, 0, ci, transition).unwrap();
         assert_eq!(properties(&d, ci)["glow"], requested);
-        assert_eq!(
-            d.render_page_svg_native(0).unwrap(),
-            glow_svg,
-            "unsupported transitions are rejected before mutation"
-        );
+        assert_eq!(properties(&d, ci)["pictureGlowSupported"], false);
+        assert!(d.render_page_svg_native(0).unwrap().contains("feGaussianBlur"));
+        d.restore_snapshot_native(before_transition).unwrap();
     }
+    d.discard_snapshot_native(before_transition);
     for misplaced in [
         r##"[{"glow":{"color":"#123456","transparency":20,"radius":600}}]"##,
         r##"{"metadata":{"glow":{"color":"#123456","transparency":20,"radius":600}}}"##,

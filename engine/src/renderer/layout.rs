@@ -12084,6 +12084,7 @@ impl LayoutEngine {
                                     control_index: Some(control_index),
                                     crop,
                                     original_size_hu,
+                                    glow: self.retained_body_picture_glow(pic, para_index, None),
                                     effect: pic.image_attr.effect,
                                     brightness: pic.image_attr.brightness,
                                     contrast: pic.image_attr.contrast,

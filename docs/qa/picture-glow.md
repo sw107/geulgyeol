@@ -9,9 +9,10 @@ soft-edge authoring, transformed/inline/nested/header/note authoring, and multip
 selection remain outside this change. Old engines without `pictureGlowSupported`
 leave these controls disabled.
 
-The engine rejects a rotation/inline transition that would silently hide an
-existing supported glow. Removing glow in the same properties operation permits
-the transition. This is a rendering boundary, not transformed-glow authoring.
+The initial PR131 implementation rejected rotation/inline transitions to prevent
+silent effect loss. The [retained-transform follow-up](picture-glow-transforms.md)
+preserves recognized glow through ordinary root-body rotation and inline changes,
+while keeping transformed/inline glow authoring disabled.
 Unknown/concurrent effects and unsupported wire values are read-only. Original
 HWP effect bytes are retained when not safely rewritable. Loaded HWPX effects
 retain their original subtree on unchanged save; necessary inherited namespace

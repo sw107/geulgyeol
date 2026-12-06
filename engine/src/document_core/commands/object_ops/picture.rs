@@ -543,8 +543,8 @@ impl DocumentCore {
                 if glow_patch.is_some() && (!pic.glow_authoring_supported() || (preview.effects.glow.is_some() && !preview.glow_authoring_supported())) {
                     return Err(HwpError::RenderError("이 그림의 네온 효과는 편집할 수 없습니다.".into()));
                 }
-                if pic.effects.glow.is_some() && pic.glow_authoring_supported() && preview.effects.glow.is_some() && !preview.glow_authoring_supported() {
-                    return Err(HwpError::RenderError("회전하거나 글자처럼 배치하기 전에 네온 효과를 해제해 주세요.".into()));
+                if pic.effects.glow.is_some() && pic.glow_effects_supported() && preview.effects.glow.is_some() && !preview.glow_effects_supported() {
+                    return Err(HwpError::RenderError("이 변경 전에 네온 효과를 해제해 주세요.".into()));
                 }
             } else if glow_patch.is_some() {
                 return Err(HwpError::RenderError("일반 본문 그림 네온만 편집할 수 있습니다.".into()));

@@ -99,6 +99,24 @@ fn footnote_composed_line_count(
 }
 
 impl LayoutEngine {
+    /// Retain known glow only on the ordinary body image paths. Header/footer
+    /// sentinels, virtual endnotes and nested cells keep their existing contract.
+    pub(super) fn retained_body_picture_glow(
+        &self,
+        picture: &crate::model::image::Picture,
+        para_index: usize,
+        cell_ctx: Option<&crate::renderer::layout::CellContext>,
+    ) -> Option<PictureGlowStyle> {
+        if cell_ctx.is_some() || para_index >= usize::MAX - 1024
+            || para_index >= self.endnote_para_base.get() || !picture.glow_effects_supported() {
+            return None;
+        }
+        picture.effects.glow.as_ref().map(|g| PictureGlowStyle {
+            color: g.color, opacity: 1.0 - g.alpha as f64,
+            sigma: hwpunit_to_px(g.radius as i32, self.dpi) / 3.0,
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn layout_picture(
         &self,
@@ -711,10 +729,7 @@ impl LayoutEngine {
                 section_index: Some(section_index),
                 para_index: Some(para_index),
                 control_index: Some(control_index),
-                glow: picture.effects.glow.as_ref().filter(|_|picture.glow_authoring_supported()).map(|g|PictureGlowStyle {
-                    color:g.color,opacity:1.0-g.alpha as f64,
-                    sigma:hwpunit_to_px(g.radius as i32,self.dpi)/3.0,
-                }),
+                glow: self.retained_body_picture_glow(picture, para_index, None),
                 crop,
                 original_size_hu,
                 effect: picture.image_attr.effect,
