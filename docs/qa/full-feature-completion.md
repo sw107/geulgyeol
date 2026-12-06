@@ -2,6 +2,8 @@
 
 2026-12-06 사용자 목표: **글결의 모든 기능을 완성한다.** 기본 Mac 베타 완료와 구분한다. 이전 기본 베타 기준의 잔여 30–40% 추정은 전체 제품 완료율로 사용하지 않는다.
 
+이후 사용자가 “일단 지금까지 하고 있던거까지만 하고 멈춰”라고 지시했다. 새 기능·새 통합은 시작하지 않고 이미 착수한 표 서식 보존·도형 그러데이션 색·문서 전체 페이지 설정의 검증/독립 검토/draft 전달까지만 정리한 뒤 개발과 자동 목표를 중단한다. 전체 제품 완성을 선언하지 않으며 병합·배포는 하지 않는다.
+
 ## 범위와 완료 판정
 
 범위는 현재 제품의 메뉴·명령·대화상자, 지원 파일 형식·플랫폼과 채택된 제품 문서의 기능이다. 역사적 upstream 에이전트 로드맵의 제안, 사용되지 않는 helper, frozen legacy SDK 구현을 새 요구사항으로 자동 편입하지 않는다. 한컴의 모든 기능이나 아직 계획하지 않은 플랫폼을 이미 약속한 것으로 간주하지 않는다. 현 UI가 노출한 미구현 옵션과 기존 문서의 알려진 결함은 완료 목록에서 숨기지 않는다.
@@ -83,6 +85,13 @@
 | [단일 셀 선 모양 바로 적용 PR 142](https://github.com/sw107/geulgyeol/pull/142) | `390f2dfa38211c3b8d5ca7e206797fb7f37d37a5` | PR132 위 stacked Draft. 전용17/17(실제경로16+별도constructor-defensive1)·독립16/16·양형식/명령UndoRedo·TypeScript/UI266 modules/7 outputs. 관련gradient7통과/optional1skip는통과로세지 않음. 단일 root 각셀 selected/범위없음만 신규지원; 자동staging 후all확인은쓰기·이력없이거절. 전체표border-only mixedbrush평탄화·legacy다중fullapply·일반asOnepaint는별도미완료. GUI미검증 |
 | [충돌 없는 zone 외곽선 PR 143](https://github.com/sw107/geulgyeol/pull/143) | `21f4e8ae4bdaff24ca545aff93a15922b76f391a` | PR132 위 stacked Draft. native4/4·실제WASM/독립5/5·SVG/CPU/양형식/history·8baseline출력negative/22admissionnegative. root 정렬된 비분할 표의 단일zone·모든ownBFID0·보이는표외곽선없음 등 유한 retained입력만보완. 보이는BFID3 외곽선이있는기존UI재현은범위밖, 일반asOne지원아님. UI/API/wire변경없어standaloneUI재빌드생략, GUI/한컴미검증 |
 
+
+| [문서 전체 페이지 설정 PR 144](https://github.com/sw107/geulgyeol/pull/144) | `e04635a9b401d64eb174866a467039fabea60168` | PR139 위 stacked Draft. 실제/독립9/9·native 보존 예제·TypeScript/UI264 modules/7 outputs. 현재 폼11값을 기존 모든 구역에1snapshot으로 적용하고 숨은 구역/HF/테두리 정보를 유지. same-display라도 다른HU는 명시all에따라 동일화. 새 구역 삽입은 비활성·미완료. HWP fullSVG exact, HWPX는 기존single-setter와 같은8glyph 기준선차이를 명시하며 나머지줄 exact. 자원기록/metadata사후재구성 한계도 QA에 남김. GUI미검증 |
+| [표 테두리 변경의 셀별 서식 보존 PR 145](https://github.com/sw107/geulgyeol/pull/145) | `ed8f02285136db16fa7ccbdfb1adc912659fb76e` | PR132 위 stacked Draft. native6/6·새WASM/독립3/3·실제SVG/양형식/snapshot. border-only·명시brush/diagonal/BFIDreference없는 요청에서 owner별 원본을 복제해 명시선만 수정, own0는 underlay유지. 명시mixed/reference는 기존의도 유지. 유효HWPrawtail은HWP→HWP만보존, sourcehash의postbuild기록 한계 명시. UI/API/PR142guard/새UIbuild/GUI변경없음 |
+
+
+| [도형 그러데이션 색 입력 PR 146](https://github.com/sw107/geulgyeol/pull/146) | `d5014300903b57f09cd53b57449f1d5fddc1649d` | PR140 위 stacked Draft. 필수/독립11/11·후보연결TS·native40양형식재열기/6snapshot쌍/14경계·실제SVG/CPU·UI263 modules/7 outputs. 단일root floating 비변형 Rectangle/Ellipse의표준2색LINEAR 색/각도와clean none/solid활성화만지원. 별도state getter로일반props에volatiletoken없음. TextBox·고급/다중stop·inline/nested등은제외,기존blur/stepcenter미렌더/GUI한계명시 |
+
 위 시험 수는 각 후보의 기록이며 합산해 제품 완료율로 쓰지 않는다. 현재 SDK 사본에서 얻은 성공은 새 엔진 소스와 바이너리의 일치를 증명하지 않는다. 엔진 변경 시 별도 식별자와 새 검증이 필요하다.
 
 라운드3의 PR133–137을 별도 로컬 통합 worktree에서 빌드·검증했다. 선택 검사184개·TypeScript/UI 빌드·실제 복합 문서의 캡션/네온/firstOnly·양형식/UndoRedo가 통과했다. 처음 발견한 source-test loader 결합 실패는 원래 로그를 보존하고 실제 helper로 연결한 뒤 직접11개 검사로 해소했다. 이11개는184개에 중복 추가하지 않는다. 원래 freeze/빌드/사후 불변 증거와 검사 코드만 바뀐 후속 검증 단계를 분리했고 제품 코드·엔진 재빌드는 없었다. 통합 WASM은 `7e2b06702da6c06e74eb9846a34d9581ea6bd509b885ec7628d7e2930c6aaf17`이다. PR138·139는 별도 후보에서 검증됐으며 다음 독립 worktree에서 함께 통합 검증 중이다. 일곱 draft의 원격 head는 확인했으며 CI 검사는 보고되지 않아 통과로 집계하지 않는다. 글상자 세로쓰기를 구현·검토 중이며 수식 크기는 미구현 authoring과 의도적 readonly 표시를 먼저 구분하고 있다. 둘 다 완료로 집계하지 않는다.
@@ -104,3 +113,7 @@ PR140·141의 원격 head는 위 커밋과 일치하며 OPEN/Draft/MERGEABLE이�
 라운드5 로컬 통합은 고유216개를 단계별로 통과했다. 최초196통과/20실패는 새 ephemeral `pictureBorderTransparencyToken`을 문서 속성으로 비교한 세 helper 문제였으며 원래 실패/소스freeze를 보존했다. 검토된 수정은 해당 파생 필드 하나만 제외하고 모든 실제 속성/내용/서식/byte/SVG/history 검사를 유지한다. 영향128개 재실행 성공과 동일 후보·변경 없는 초기88개 성공을 합친216이며 새 monolithic216 실행을 주장하지 않는다. 독립 신규19+영향128=147개는 중복 합산하지 않는다. TypeScript·UI272 modules/7 outputs·네온/테두리 동시 편집·snapshot 복원도 통과했다. 후보 WASM은 `eee41bf76c38bd1b6e1ef7d4e7452785a11141dd16d7dd797eed92c5561d7e8d`, `.qa-artifacts/editor-features-round5-integration/aggregate.json`이 근거다. R4 소스142개·증거210개는 불변이며 PR142·143은 이 통합에 포함하지 않았다.
 
 위 세 helper의 작은 hunk만 원본 PR126/131/137에도 test-only 후속으로 게시했다. 이들 최신 head는 표에 기록했으며 원제품·엔진은 그대로다. 원본 component 전체 suite를 다시 실행했다고 주장하지 않으며 동일 helper의 R5 실제 후보 검증을 기록한다. 실제 GUI/IME/PDF 및 전체 기능 완료가 아니다. 다음 독립 작업은 테두리만 바꿀 때 개별 셀 혼합 서식 보존, 도형 두색 그러데이션 색 입력 연결, 페이지 설정의 실제 문서전체 범위 적용이다. 새 구역 삽입·고급 그러데이션·일반 asOne은 완료로 세지 않는다.
+
+라운드6은 동결R5 합집합에 정확한 PR142·143 부모diff만 더한 별도 로컬 검증이다. clean3way/수동해결0의167개 소스 합집합을 독립 검토했고, 새 후보에서 선택된238개를 모두 다시 실행해238통과/실패0/skip0을 확인했다. 신규영향 독립22개는 중복 합산하지 않는다. 후보연결 TypeScript·UI273 modules/7 outputs도 통과했다. 최초TS는 새 검증 worktree의 기본 @wasm alias가 없는 localpkg를 가리킨 설정실패였으며 원기록을 보존하고 실제후보를 명시한 전체동일소스config로 통과했다. 제품·SDK 변경으로 해결한 것이 아니다. WASM은 `1251c28388541b6ca5bd80eaa67b180560b7fc7b498f9aade506cdcf72a5bcf4`, 합집합은 `4afb86f0556f8bd6ea60521b86be985df0e436aec8cbe4c65ac4ea25e3d746f8`이다. 소스167/Rust990/자원8/후보5/UI7·원래R5소스158/증거73과각합집합 불변을 확인했다. 근거는 `.qa-artifacts/editor-features-round6-integration/{RESULT.md,aggregate.json,independent-final-receipt.json}`이다. PR144 이후의세작업은 이통합에포함하지 않았고, 사용자중단요청후새통합을하지않는다.
+
+사용자의 중단 요청에 따른 현재 착수 작업 정리는 PR144·145·146으로 마쳤다. 각 담당 개발자와 독립 검토자는 추가 작업 없이 종료했다. 세 PR은 모두 Draft이며 원격 head를 확인했고 보고된 CI 검사는 없으므로 CI 통과를 주장하지 않는다. PR144·145·146을 합치는 새 통합이나 추가 기능 개발은 시작하지 않았다. 기존 R6 검증 트리와 모든 증거는 보존한다. 원격 main은 마지막 확인 `6e061db3bfc5df46e2764b3da345a5465a3b773f`이며 이번 정리에서 병합·배포·설치 앱 교체를 하지 않았다. 글결 전체 기능은 완성되지 않았고 실제 앱/물리 IME/PDF·형식/문맥별 미완료와 완료율 미산정 상태는 그대로다. 재개는 사용자의 새 지시가 있을 때만 한다.
