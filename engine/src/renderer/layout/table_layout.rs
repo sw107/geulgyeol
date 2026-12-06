@@ -3113,6 +3113,25 @@ impl LayoutEngine {
             table_node.children.extend(cellzone_diagonal_nodes);
         }
 
+        // A retained zone with no competing edge owner has one perimeter, not
+        // one box per cell. Fragment/independent/nested contexts keep their path.
+        super::table_zone_borders::collect_ownerless_zone_borders(
+            depth == 0
+                && enclosing_cell_ctx.is_none()
+                && matches!(col_node.node_type, RenderNodeType::Column(_))
+                && self.is_body_flow_col_area(col_area)
+                && nested_split.is_none()
+                && independent_col_row_y.is_none()
+                && table_y >= col_area.y - 1e-8
+                && table_y + table_height <= col_area.y + col_area.height + 1e-8,
+            table,
+            styles,
+            &row_col_x,
+            &row_y,
+            &mut h_edges,
+            &mut v_edges,
+        );
+
         // ── 5-1. 표 전체 외곽 테두리 보충 ──
         // 칸이 바깥을 덮지 않는 구멍은 표 테두리 fallback. 제목 칸만 바깥
         // SOLID 를 그린 일러두기 부분 프레임만 occupancy+NONE 슬롯을 메운다
