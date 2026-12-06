@@ -707,6 +707,11 @@ export interface EquationProperties {
 
 /** WASM getPictureProperties() 반환 타입 */
 export interface PictureProperties {
+  /** Raw transparency byte: 0 opaque, 255 transparent. */
+  borderTransparency?: number;
+  pictureBorderTransparencySupported?: boolean;
+  /** Ephemeral source-state guard; never stored in either document format. */
+  pictureBorderTransparencyToken?: string;
   width: number;
   height: number;
   treatAsChar: boolean;

@@ -112,6 +112,23 @@ export class PicturePropsDialog {
         && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
   }
 
+  private borderTransparencyGeneration?: number;
+  private borderTransparencyEditable(): boolean {
+    const context = this.services?.getContext();
+    const ih = this.services?.getInputHandler();
+    const ref = ih?.getSelectedPictureRef();
+    return this.objectType === 'image' && !this.headerFooter && !this.cellPath
+      && this.props?.pictureBorderTransparencySupported === true
+      && this.borderTransparencyGeneration === this.wasm.documentGeneration
+      && this.wasm.supportsPictureBorderTransparency?.() === true
+      && Boolean(context?.hasDocument && context.isEditable && context.editMode === 'normal'
+        && !context.isFormMode && context.inPictureObjectSelection && !context.inTable
+        && !context.inNestedTable && !context.inCellSelectionMode && !context.inTableObjectSelection)
+      && Boolean(ih && !ih.isMultiPictureSelection() && ref?.type === 'image'
+        && ref.sec === this.sec && ref.ppi === this.para && ref.ci === this.ci
+        && !ref.cellPath && ref.cellIdx === undefined && !ref.headerFooter && !ref.noteRef);
+  }
+
   // ── 기본 탭 컨트롤 ──
   // 크기
   private widthInput!: HTMLInputElement;
@@ -282,6 +299,7 @@ export class PicturePropsDialog {
     this.para = para;
     this.ci = ci;
     this.objectType = type;
+    this.borderTransparencyGeneration = this.wasm.documentGeneration;
     this.headerFooter = headerFooter;
     // [Task #1138] cellPath 가 있으면 표 셀 내부 객체 — by_path API 사용.
     this.cellPath = cellPath;
@@ -2058,6 +2076,10 @@ export class PicturePropsDialog {
         transparency: this.shadowTransInput?.value,
         transparencyEditable: this.shadowTransparencyEditable(),
       },
+      pictureBorderTransparency: {
+        present: Boolean(this.lineTransInput), value: this.lineTransInput?.value ?? '',
+        editable: this.borderTransparencyEditable(),
+      },
       arcOutline: {
         present: this.arcBtns.length > 0,
         activeIndex: this.arcBtns.findIndex(b => b.classList.contains('active')),
@@ -2138,12 +2160,38 @@ export class PicturePropsDialog {
           target.sec, target.para, target.cellPath, target.innerControlIdx, patch,
         );
         return;
-      case 'body-picture':
-        this.wasm.setPictureProperties(target.sec, target.para, target.ci, patch);
+      case 'body-picture': {
+        if (!('borderTransparency' in patch)) {
+          this.wasm.setPictureProperties(target.sec, target.para, target.ci, patch);
+          return;
+        }
+        const live = this.wasm.getPictureProperties(target.sec, target.para, target.ci);
+        if (!this.borderTransparencyEditable() || live.pictureBorderTransparencySupported !== true
+          || !live.pictureBorderTransparencyToken
+          || live.pictureBorderTransparencyToken !== this.props?.pictureBorderTransparencyToken) {
+          throw new Error('그림의 상태가 변경되었습니다. 속성 대화상자를 다시 여세요.');
+        }
+        const other = {...patch}; delete other.borderTransparency;
+        if (Object.keys(other).length > 0) {
+          const result = this.wasm.setPictureProperties(target.sec, target.para, target.ci, other);
+          if (!result?.ok) throw new Error('그림의 속성을 적용하지 못했습니다.');
+        }
+        // Legitimate co-edits change the state token in the same synchronous snapshot.
+        const updated = this.wasm.getPictureProperties(target.sec, target.para, target.ci);
+        if (updated.pictureBorderTransparencySupported !== true || !updated.pictureBorderTransparencyToken) {
+          throw new Error('현재 그림의 테두리 투명도는 편집할 수 없습니다.');
+        }
+        const result = this.wasm.setPictureBorderTransparency(target.sec, target.para, target.ci,
+          patch.borderTransparency as number, updated.pictureBorderTransparencyToken);
+        const actual = this.wasm.getPictureProperties(target.sec, target.para, target.ci);
+        if (!result.ok || actual.borderTransparency !== patch.borderTransparency) throw new Error('그림 테두리 투명도를 적용하지 못했습니다.');
+      }
     }
   }
 
   private applyPropertyPatch(patch: PicturePropsPatch): void {
+    if (Object.keys(patch).length === 1 && 'borderTransparency' in patch
+      && patch.borderTransparency === this.props?.borderTransparency) return;
     const target = resolvePicturePropsApplyTarget(this.objectType, {
       sec: this.sec,
       para: this.para,
@@ -2391,6 +2439,10 @@ export class PicturePropsDialog {
     } else {
       // 그림 개체일 때
       const pp = this.props!;
+      if (this.lineTransInput) {
+        this.lineTransInput.value = String(Math.round((pp.borderTransparency ?? 0) * 100 / 255));
+        this.lineTransInput.disabled = !this.borderTransparencyEditable();
+      }
 
       // 기본 탭 — 회전/대칭 활성화
       if (this.rotationInput) {

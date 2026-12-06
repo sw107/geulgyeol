@@ -4349,6 +4349,12 @@ impl HwpDocument {
         .map_err(|e| e.into())
     }
 
+    /// 지원되는 본문 그림의 테두리 투명도만 변경한다.
+    #[wasm_bindgen(js_name = setPictureBorderTransparency)]
+    pub fn set_picture_border_transparency(&mut self, sec: u32, para: u32, ci: u32, request: &str) -> Result<String, JsValue> {
+        self.set_picture_border_transparency_native(sec as usize, para as usize, ci as usize, request).map_err(Into::into)
+    }
+
     /// 그림 컨트롤의 속성을 변경한다.
     ///
     /// 반환: JSON `{"ok":true}`
