@@ -1808,6 +1808,29 @@ export class WasmBridge {
     return JSON.parse(this.doc.deleteTableControl(sec, parentPara, controlIdx));
   }
 
+  hasCellLinearGradientSupport(): boolean {
+    const document = this.doc as (HwpDocument & {
+      setCellLinearGradient?: unknown; setTableLinearGradient?: unknown;
+    }) | null;
+    return typeof document?.setCellLinearGradient === 'function' && typeof document?.setTableLinearGradient === 'function';
+  }
+
+  setCellLinearGradient(sec: number, parent: number, control: number, cell: number,
+    gradient: import('./types').PageGradientFill): void {
+    if (!this.doc || !this.hasCellLinearGradientSupport()) throw new Error('셀 그러데이션 배경을 지원하지 않는 환경입니다.');
+    const document = this.doc as HwpDocument & {setCellLinearGradient(a: number, b: number, c: number, d: number, json: string): string};
+    const result = JSON.parse(document.setCellLinearGradient(sec, parent, control, cell, JSON.stringify({fillType: 'gradient', gradient})));
+    if (result.ok !== true) throw new Error('셀 그러데이션 배경을 적용하지 못했습니다.');
+  }
+
+  setTableLinearGradient(sec: number, parent: number, control: number,
+    gradient: import('./types').PageGradientFill): void {
+    if (!this.doc || !this.hasCellLinearGradientSupport()) throw new Error('표 그러데이션 배경을 지원하지 않는 환경입니다.');
+    const document = this.doc as HwpDocument & {setTableLinearGradient(a: number, b: number, c: number, json: string): string};
+    const result = JSON.parse(document.setTableLinearGradient(sec, parent, control, JSON.stringify({fillType: 'gradient', gradient})));
+    if (result.ok !== true) throw new Error('표 그러데이션 배경을 적용하지 못했습니다.');
+  }
+
   getCellProperties(sec: number, parentPara: number, controlIdx: number, cellIdx: number): CellProperties {
     if (!this.doc) throw new Error('문서가 로드되지 않았습니다');
     return JSON.parse(this.doc.getCellProperties(sec, parentPara, controlIdx, cellIdx));

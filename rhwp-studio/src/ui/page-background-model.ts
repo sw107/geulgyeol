@@ -18,7 +18,8 @@ function editableGradient(gradient: PageGradientFill | undefined): boolean {
 }
 
 /** Complex imported brushes are retained until the user explicitly replaces them. */
-export function pageBackgroundForm(settings: PageBorderFillSettings): PageBackgroundForm {
+export function pageBackgroundForm(settings: Pick<PageBorderFillSettings,
+  'fillType' | 'fillColor' | 'patternColor' | 'patternType' | 'gradient'>): PageBackgroundForm {
   const gradient = editableGradient(settings.gradient) ? settings.gradient : undefined;
   return {
     mode: settings.fillType === 'solid' ? 'solid' : settings.fillType === 'none' ? 'none'

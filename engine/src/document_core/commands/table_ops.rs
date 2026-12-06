@@ -1204,6 +1204,8 @@ impl DocumentCore {
                         ("solid", color_ref_to_css(sf.background_color),
                          color_ref_to_css(sf.pattern_color), sf.pattern_type)
                     }
+                    _ if bf.fill.effective_type() == FillType::Gradient => ("gradient", "#ffffff".to_string(), "#000000".to_string(), 0),
+                    _ if bf.fill.effective_type() == FillType::Image => ("image", "#ffffff".to_string(), "#000000".to_string(), 0),
                     _ => ("none", "#ffffff".to_string(), "#000000".to_string(), 0),
                 };
                 let mut diagonal_slash = (bf.attr >> 2) & 0x07;
@@ -1219,7 +1221,7 @@ impl DocumentCore {
                 } else if diagonal_slash != 0 || diagonal_backslash != 0 {
                     center_line = CenterLine::None;
                 }
-                format!(
+                let mut result = format!(
                     "\"borderFillId\":{},{},\"fillType\":\"{}\",\"fillColor\":\"{}\",\"patternColor\":\"{}\",\"patternType\":{},\"diagonalLine\":{},\"diagonalSlash\":{},\"diagonalBackSlash\":{},\"diagonalWidth\":{},\"diagonalColor\":\"{}\",\"centerLine\":\"{}\"",
                     bf_id,
                     borders_json.join(","),
@@ -1230,7 +1232,11 @@ impl DocumentCore {
                     bf.diagonal.width,
                     color_ref_to_css(bf.diagonal.color),
                     center_line.as_hwpx(),
-                )
+                );
+                if let Some(gradient) = crate::document_core::queries::page_gradient::query(&bf.fill) {
+                    result.push_str(&format!(",\"gradient\":{}", gradient));
+                }
+                result
             }
             None => {
                 concat!(
@@ -1356,7 +1362,7 @@ impl DocumentCore {
         } else {
             cell.border_fill_id
         };
-        let bf_json = self.build_border_fill_json_by_id(border_fill_id);
+        let bf_json = format!("{},\"supportsCellLinearGradient\":{}", self.build_border_fill_json_by_id(border_fill_id), self.cell_gradient_supported(table));
 
         Ok(format!(
             "{{\"width\":{},\"height\":{},\"paddingLeft\":{},\"paddingRight\":{},\"paddingTop\":{},\"paddingBottom\":{},\"applyInnerMargin\":{},\"verticalAlign\":{},\"textDirection\":{},\"isHeader\":{},\"cellProtect\":{},\"fieldName\":{},\"editableInForm\":{},{}}}",
@@ -2847,7 +2853,7 @@ impl DocumentCore {
             crate::model::table::TablePageBreak::RowBreak => 2,
         };
 
-        let bf_json = self.build_border_fill_json_by_id(table.border_fill_id);
+        let bf_json = format!("{},\"supportsCellLinearGradient\":{}", self.build_border_fill_json_by_id(table.border_fill_id), self.cell_gradient_supported(table));
 
         // HWP retains raw size fields; HWPX has no raw header and stores the
         // declared size in common. Do not infer sizes from cells: zero may

@@ -3694,6 +3694,26 @@ impl HwpDocument {
         .map_err(Into::into)
     }
 
+    /// 한 셀의 채우기만 두 색 선형 그러데이션으로 바꾼다.
+    #[wasm_bindgen(js_name = setCellLinearGradient)]
+    pub fn set_cell_linear_gradient(
+        &mut self, section: u32, paragraph: u32, control: u32, cell: u32, json: &str,
+    ) -> Result<String, JsValue> {
+        self.set_cell_linear_gradient_native(
+            section as usize, paragraph as usize, control as usize, cell as usize, json,
+        ).map_err(|error| error.into())
+    }
+
+    /// 표의 각 셀 채우기만 같은 두 색 선형 그러데이션으로 바꾼다.
+    #[wasm_bindgen(js_name = setTableLinearGradient)]
+    pub fn set_table_linear_gradient(
+        &mut self, section: u32, paragraph: u32, control: u32, json: &str,
+    ) -> Result<String, JsValue> {
+        self.set_table_linear_gradient_native(
+            section as usize, paragraph as usize, control as usize, json,
+        ).map_err(|error| error.into())
+    }
+
     /// 셀 속성을 수정한다.
     ///
     /// 반환: JSON `{"ok":true,"changes":[{cellIdx,beforeId,afterId}...],

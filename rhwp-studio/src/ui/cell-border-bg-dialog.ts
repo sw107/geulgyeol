@@ -1,5 +1,7 @@
 import { ModalDialog } from './dialog';
-import { applyCommandThroughRouter } from './dialog-apply';
+import { applyCommandThroughRouter, applyThroughRouter } from './dialog-apply';
+import { CellGradientControls, cellGradientAllowed, runCellGradientTransaction } from './cell-gradient-background';
+import { showToast } from './toast';
 import { SetCellBorderFillCommand } from '@/engine/command';
 import type { CellBorderFillTarget } from '@/engine/command';
 import type { WasmBridge } from '@/core/wasm-bridge';
@@ -117,6 +119,9 @@ export class CellBorderBgDialog extends ModalDialog {
   private bgPatternTypeSelect!: HTMLSelectElement;
   private bgPreviewBox!: HTMLDivElement;
   private bgScopeRadios!: HTMLInputElement[];
+  private bgGradient?: CellGradientControls;
+  private gradientGeneration = -1;
+  private initialDiagonalForm?: string;
 
   // 대각선 탭 필드
   private diagLineTypeSelect!: HTMLSelectElement;
@@ -159,7 +164,9 @@ export class CellBorderBgDialog extends ModalDialog {
     this.cellProps = this.applyMode === 'each'
       ? this.wasm.getCellOwnProperties(sec, ppi, ci, this.cellIdx)
       : this.wasm.getCellProperties(sec, ppi, ci, this.cellIdx);
+    this.gradientGeneration = this.wasm.documentGeneration;
     this.populateFields();
+    this.initialDiagonalForm = this.diagonalFormState();
   }
 
   protected createBody(): HTMLElement {
@@ -208,6 +215,7 @@ export class CellBorderBgDialog extends ModalDialog {
       this.tabs[i].classList.toggle('active', i === idx);
       this.panels[i].classList.toggle('active', i === idx);
     }
+    this.bgGradient?.setAllowed(this.canAuthorGradient());
   }
 
   // ─── 테두리 탭 ────────────────────────────────
@@ -504,6 +512,10 @@ export class CellBorderBgDialog extends ModalDialog {
 
     fillSection.appendChild(colorFields);
 
+    this.bgGradient = new CellGradientControls({ none: this.bgNoneRadio, solid: this.bgColorRadio,
+      color: this.bgColorPicker, patternColor: this.bgPatternColorPicker, patternType: this.bgPatternTypeSelect }, () => this.updateBgPreview());
+    fillSection.appendChild(this.bgGradient.element);
+
     // 미리보기
     this.bgPreviewBox = document.createElement('div');
     this.bgPreviewBox.className = 'tcp-bg-preview';
@@ -518,6 +530,8 @@ export class CellBorderBgDialog extends ModalDialog {
   }
 
   private updateBgPreview(): void {
+    this.bgPreviewBox.textContent = this.bgGradient?.mode === 'preserve' ? '기존 배경 유지' : '';
+    if (this.bgGradient?.preview) { this.bgPreviewBox.style.background = this.bgGradient.preview; return; }
     if (!this.bgColorRadio.checked) {
       this.bgPreviewBox.style.background = DOC_PAPER_COLOR;
       return;
@@ -918,6 +932,7 @@ export class CellBorderBgDialog extends ModalDialog {
       lbl.appendChild(document.createTextNode(text));
       radioGroup.appendChild(lbl);
       radios.push(inp);
+      inp.addEventListener('change', () => this.bgGradient?.setAllowed(this.canAuthorGradient()));
     }
     section.appendChild(radioGroup);
 
@@ -944,7 +959,8 @@ export class CellBorderBgDialog extends ModalDialog {
     this.updateBorderPreview();
 
     // 배경
-    if (cp.fillType === 'solid' && cp.fillColor) {
+    if (this.bgGradient) this.bgGradient.populate(cp, this.canAuthorGradient());
+    else if (cp.fillType === 'solid' && cp.fillColor) {
       this.bgColorRadio.checked = true;
       this.bgColorPicker.value = cp.fillColor;
       if (cp.patternColor) this.bgPatternColorPicker.value = cp.patternColor;
@@ -983,8 +999,28 @@ export class CellBorderBgDialog extends ModalDialog {
     return [...indices];
   }
 
-  protected onConfirm(): void {
+  private canAuthorGradient(live = false): boolean {
+    if (!this.cellProps || this.gradientGeneration !== this.wasm.documentGeneration) return false;
     const { sec, ppi, ci } = this.tableCtx;
+    const properties = live ? this.wasm.getCellOwnProperties(sec, ppi, ci, this.cellIdx) : this.cellProps;
+    const radios = this.activeTabId === 'background' ? this.bgScopeRadios
+      : this.activeTabId === 'diagonal' ? this.diagScopeRadios : this.borderScopeRadios;
+    return cellGradientAllowed(this.services, properties, {kind: 'cell', target: this.tableCtx,
+      applyMode: this.applyMode, hasSelectionRange: this.selectionRange !== null,
+      scope: radios?.find(radio => radio.checked)?.value ?? 'selected'}, this.wasm.hasCellLinearGradientSupport());
+  }
+
+  private diagonalFormState(): string {
+    return JSON.stringify([this.diagLineTypeSelect.value, this.diagWidthSelect.value, this.diagColorInput.value,
+      this.diagSlashBits, this.diagBackSlashBits, this.diagCenterLine]);
+  }
+
+  protected onConfirm(): void | boolean {
+    const { sec, ppi, ci } = this.tableCtx;
+    let background: Partial<CellProperties> | undefined;
+    try { background = this.bgGradient?.patch(this.canAuthorGradient(true)); }
+    catch { showToast({message: '이 선택에서는 선형 그러데이션을 적용할 수 없습니다.'}); return false; }
+    const gradient = background?.fillType === 'gradient' ? background.gradient : undefined;
     this.normalizeDiagonalExclusive();
 
     const newProps: Record<string, unknown> = {};
@@ -997,7 +1033,16 @@ export class CellBorderBgDialog extends ModalDialog {
     newProps.borderBottom = this.borderEdits[3];
 
     // 배경
-    if (this.bgColorRadio.checked) {
+    if (background) {
+      if (!gradient) Object.assign(newProps, background);
+      // Keep the existing solid/none apply-to-selection behavior. Imported
+      // complex brushes and the new gradient mode use explicit patch elision.
+      if (!gradient && !background.fillType && ['solid', 'none'].includes(this.cellProps.fillType ?? 'none')) {
+        if (this.bgColorRadio.checked) Object.assign(newProps, {fillType: 'solid', fillColor: this.bgColorPicker.value,
+          patternColor: this.bgPatternColorPicker.value, patternType: parseInt(this.bgPatternTypeSelect.value, 10)});
+        else newProps.fillType = 'none';
+      }
+    } else if (this.bgColorRadio.checked) {
       newProps.fillType = 'solid';
       newProps.fillColor = this.bgColorPicker.value;
       newProps.patternColor = this.bgPatternColorPicker.value;
@@ -1013,6 +1058,33 @@ export class CellBorderBgDialog extends ModalDialog {
     newProps.diagonalWidth = parseInt(this.diagWidthSelect.value, 10);
     newProps.diagonalColor = this.diagColorInput.value;
     newProps.centerLine = this.diagCenterLine;
+
+    // An unchanged background must not be flattened into none, and a gradient
+    // alone must not enter the general setter's neighbor-border propagation.
+    const groups = [
+      ['borderLeft', 'borderRight', 'borderTop', 'borderBottom'],
+      ['fillType', 'fillColor', 'patternColor', 'patternType'],
+      ['diagonalLine', 'diagonalSlash', 'diagonalBackSlash', 'diagonalWidth', 'diagonalColor', 'centerLine'],
+    ];
+    const original = this.cellProps as unknown as Record<string, unknown>;
+    if (gradient || this.cellProps.fillType === 'gradient' || this.cellProps.fillType === 'image') {
+      for (const keys of groups) if (keys.every(key => !(key in newProps) || JSON.stringify(newProps[key]) === JSON.stringify(original[key]))) {
+        for (const key of keys) delete newProps[key];
+      }
+      if (this.initialDiagonalForm === this.diagonalFormState()) {
+        for (const key of groups[2]) delete newProps[key];
+      }
+    }
+    const hasOrdinaryEdits = Object.keys(newProps).some(key => key !== 'borderFillId');
+    if (gradient) {
+      const apply = () => runCellGradientTransaction(this.wasm,
+        () => { if (hasOrdinaryEdits) this.wasm.setCellProperties(sec, ppi, ci, this.cellIdx, newProps as Partial<CellProperties>); },
+        () => this.wasm.setCellLinearGradient(sec, ppi, ci, this.cellIdx, gradient));
+      return applyThroughRouter({services: this.services, label: 'CellLinearGradient', operationType: 'cellLinearGradient',
+        operation: input => {apply(); return input.getCursorPosition();},
+        fallback: () => {apply(); this.eventBus.emit('document-changed');}});
+    }
+    if (!hasOrdinaryEdits) return;
 
     // 적용 범위 결정: 마지막으로 선택한 탭의 scope를 따른다.
     const scopeRadios = this.activeTabId === 'background'

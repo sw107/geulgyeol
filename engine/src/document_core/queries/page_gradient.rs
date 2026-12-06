@@ -1,5 +1,5 @@
-//! Page-only two-color linear authoring. Other BorderFill callers keep their
-//! existing fill parsing policy; imported complex brushes remain queryable.
+//! Strict two-color linear contract shared by page and cell background APIs.
+//! Other BorderFill callers retain their existing fill parsing policy.
 use crate::error::HwpError;
 use crate::model::style::{Fill, GradientFill};
 
@@ -42,7 +42,7 @@ fn mentions_gradient_fill(json: &str) -> bool {
     })
 }
 
-pub(super) fn from_request(json: &str) -> Result<Option<GradientFill>, HwpError> {
+pub(crate) fn from_request(json: &str) -> Result<Option<GradientFill>, HwpError> {
     let value = match serde_json::from_str::<serde_json::Value>(json) {
         Ok(value) => value,
         Err(_) if mentions_gradient_fill(json) => return Err(invalid()),
@@ -95,7 +95,7 @@ pub(super) fn from_request(json: &str) -> Result<Option<GradientFill>, HwpError>
     }))
 }
 
-pub(super) fn query(fill: &Fill) -> Option<String> {
+pub(crate) fn query(fill: &Fill) -> Option<String> {
     let gradient = fill.gradient.as_ref()?;
     Some(serde_json::json!({
         "gradientType": gradient.gradient_type,
