@@ -611,6 +611,10 @@ impl DocumentCore {
         let caption_json = Self::format_shape_caption_props_json(shape);
         let shadow_capability = parent_para_idx < self.document.sections[section_idx].paragraphs.len()
             && shape.supports_shadow_transparency();
+        let textbox_direction_json=shape.drawing().and_then(|d|d.text_box.as_ref())
+            .map(|tb|format!(",\"tbTextDirection\":{}",tb.effective_text_direction())).unwrap_or_default();
+        let textbox_capability=self.document.sections[section_idx].section_def.text_direction==0
+            && parent_para_idx<self.document.sections[section_idx].paragraphs.len() && self.supports_textbox_vertical_writing(shape);
         let arc_json = match shape {
             ShapeObject::Arc(arc)=>format!(",\"arcType\":{}",arc.arc_type),
             _=>String::new(),
@@ -618,8 +622,8 @@ impl DocumentCore {
         let arc_capability=parent_para_idx < self.document.sections[section_idx].paragraphs.len()
             && shape.supports_arc_outline_type();
         Ok(format!(
-            "{{{}{}{}{}{}{}{},\"shadowTransparencySupported\":{},\"arcOutlineTypeSupported\":{}}}",
-            common_json, tb_json, extra_json, round_json, connector_json, caption_json, arc_json, shadow_capability, arc_capability
+            "{{{}{}{}{}{}{}{}{},\"shadowTransparencySupported\":{},\"arcOutlineTypeSupported\":{},\"tbVerticalWritingSupported\":{}}}",
+            common_json, tb_json, extra_json, round_json, connector_json, caption_json, arc_json, textbox_direction_json, shadow_capability, arc_capability, textbox_capability
         ))
     }
     /// 글상자(Shape) 속성 변경 (네이티브).
@@ -632,6 +636,32 @@ impl DocumentCore {
     ) -> Result<String, HwpError> {
         use crate::document_core::helpers::{json_bool, json_i32, json_str};
 
+        let textbox_direction=crate::document_core::queries::textbox_vertical::requested_textbox_direction(props_json)?;
+        let filtered_textbox_props;
+        let props_json=if let Some(mode)=textbox_direction {
+            let shape=self.resolve_shape_control_ref(section_idx,parent_para_idx,control_idx)?;
+            let tb=shape.drawing().and_then(|d|d.text_box.as_ref()).ok_or_else(||HwpError::RenderError("글상자만 글자 방향을 바꿀 수 있습니다.".into()))?;
+            let unchanged=tb.effective_text_direction()==mode;
+            let current:serde_json::Value=serde_json::from_str(&self.get_shape_properties_native(section_idx,parent_para_idx,control_idx)?).unwrap();
+            let mut other=serde_json::from_str::<serde_json::Value>(props_json).unwrap().as_object().unwrap().clone();
+            other.retain(|key,value|!matches!(key.as_str(),"tbTextDirection"|"tbVerticalWritingSupported"|"arcOutlineTypeSupported"|"shadowTransparencySupported") && current.get(key)!=Some(value));
+            let json=serde_json::Value::Object(other.clone()).to_string();
+            if !unchanged {
+                let mut preview=shape.clone();Self::apply_shape_props_inner(&mut preview,&json);
+                if self.root_vertical_textbox(section_idx,parent_para_idx,control_idx).is_none() || !self.supports_textbox_vertical_writing(&preview) {
+                    return Err(HwpError::RenderError("현재 글상자의 글자 방향은 편집할 수 없습니다.".into()));
+                }
+            }
+            if other.is_empty() {
+                if unchanged {return Ok("{\"ok\":true,\"changed\":false}".into());}
+                let tb=self.resolve_shape_control_mut(section_idx,parent_para_idx,control_idx)?.drawing_mut().and_then(|d|d.text_box.as_mut()).unwrap();
+                tb.list_attr=(tb.list_attr & !7)|u32::from(mode);tb.vertical_all=mode==2;
+                self.document.sections[section_idx].raw_stream=None;self.recompose_section(section_idx);self.paginate_if_needed();self.invalidate_page_tree_cache();
+                self.event_log.push(DocumentEvent::PictureResized {section:section_idx,para:parent_para_idx,ctrl:control_idx});
+                return Ok("{\"ok\":true}".into());
+            }
+            filtered_textbox_props=json;&filtered_textbox_props
+        } else {props_json};
         let arc_type=requested_arc_type(props_json)?;
         let filtered_arc_props;
         let props_json=if let Some(kind)=arc_type {
@@ -896,6 +926,9 @@ impl DocumentCore {
             }
         }
 
+        if let Some(mode)=textbox_direction {
+            if let Some(tb)=shape.drawing_mut().and_then(|d|d.text_box.as_mut()) {tb.list_attr=(tb.list_attr & !7)|u32::from(mode);tb.vertical_all=mode==2;}
+        }
         if let (Some(kind),ShapeObject::Arc(arc))=(arc_type,&mut *shape) {arc.arc_type=kind;}
 
         // Rectangle 곡률
@@ -1777,7 +1810,7 @@ impl DocumentCore {
             },
             text_box: if has_textbox {
                 Some(TextBox {
-                    list_attr: 0x20,
+                    list_attr: 0, // Fresh Top alignment must agree with its wire bits.
                     vertical_all: false,
                     vertical_align: crate::model::table::VerticalAlign::Top,
                     margin_left: 283,

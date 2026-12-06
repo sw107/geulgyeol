@@ -285,6 +285,8 @@ impl Default for ResolvedBorderStyle {
 /// 해소된 스타일 세트 (DocInfo에서 변환)
 #[derive(Debug, Default, Clone)]
 pub struct ResolvedStyleSet {
+    /// Raw-style admission shared by root textbox query and legacy layout.
+    pub(crate) simple_textbox_vertical_styles: std::collections::HashSet<u32>,
     /// 글자 스타일 목록 (char_shapes[id]에 대응)
     pub char_styles: Vec<ResolvedCharStyle>,
     /// 문단 스타일 목록 (para_shapes[id]에 대응)
@@ -338,6 +340,7 @@ pub fn resolve_styles_with_variant(
     let bullets = doc_info.bullets.clone();
 
     ResolvedStyleSet {
+        simple_textbox_vertical_styles: doc_info.char_shapes.iter().enumerate().filter(|(_,cs)|simple_textbox_vertical_style(cs,doc_info)).map(|(id,_)|id as u32).collect(),
         char_styles,
         para_styles,
         border_styles,
@@ -356,6 +359,17 @@ fn resolve_char_styles(doc_info: &DocInfo, dpi: f64) -> Vec<ResolvedCharStyle> {
         .iter()
         .map(|cs| resolve_single_char_style(cs, doc_info, dpi))
         .collect()
+}
+
+fn simple_textbox_vertical_style(cs:&CharShape,doc_info:&DocInfo)->bool {
+    let border_plain=cs.border_fill_id==0 || doc_info.border_fills.get(cs.border_fill_id as usize-1).is_some_and(|b|
+        b.borders.iter().all(|line|line.line_type==crate::model::style::BorderLineType::None)
+        && b.fill.effective_type()==crate::model::style::FillType::None && !b.three_d && b.center_line==crate::model::style::CenterLine::None && b.attr==0);
+    let supported=border_plain && cs.base_size>0 && cs.ratios[..2].iter().all(|v|*v==100)
+        && cs.spacings[..2].iter().all(|v|*v==0) && cs.relative_sizes[..2].iter().all(|v|*v==100) && cs.char_offsets[..2].iter().all(|v|*v==0)
+        && cs.outline_type==0 && cs.shadow_type==0 && cs.underline_type==UnderlineType::None && !cs.subscript && !cs.superscript
+        && !cs.strikethrough && !cs.emboss && !cs.engrave && cs.emphasis_dot==0 && cs.shade_color & 0xffffff==0xffffff && !cs.kerning && !cs.use_font_space;
+    supported
 }
 
 /// 개별 CharShape 해소

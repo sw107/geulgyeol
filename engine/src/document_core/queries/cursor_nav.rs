@@ -376,6 +376,12 @@ impl DocumentCore {
         preferred_x: f64,
         cell_ctx: Option<(usize, usize, usize, usize)>,
     ) -> Result<String, HwpError> {
+        if let Some((parent,control,0,0))=cell_ctx {
+            if self.root_vertical_textbox(sec,parent,control).is_some_and(|tb|tb.effective_text_direction()!=0) {
+                let path=serde_json::json!([{"controlIndex":control,"cellIndex":0,"cellParaIndex":0}]).to_string();
+                return self.move_vertical_by_path_native(sec,parent,&path,char_offset,delta,preferred_x);
+            }
+        }
         // ═══ PHASE 1: preferredX 결정 ═══
         let actual_px = if preferred_x < 0.0 {
             match self.get_cursor_rect_values(sec, para, char_offset, cell_ctx) {

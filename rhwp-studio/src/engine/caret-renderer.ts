@@ -67,7 +67,9 @@ export class CaretRenderer {
 
     this.caretEl.style.left = `${pageLeft + x * zoom}px`;
     this.caretEl.style.top = `${pageOffset + y * zoom}px`;
-    this.caretEl.style.height = `${height * zoom}px`;
+    const vertical=this.currentRect.writingMode === 'vertical-rl' && Number.isFinite(this.currentRect.width) && (this.currentRect.width ?? 0)>0;
+    this.caretEl.style.width=vertical ? `${this.currentRect.width! * zoom}px` : '2px';
+    this.caretEl.style.height=vertical ? '2px' : `${height * zoom}px`;
   }
 
   /** 새 CursorRect로 갱신한다 (깜박임 리셋) */

@@ -2671,6 +2671,7 @@ mod table_cell_content;
 pub(crate) mod table_layout;
 mod table_partial;
 mod text_measurement;
+pub(crate) mod textbox_vertical;
 mod utils;
 
 pub(crate) use paragraph_layout::ensure_min_baseline;

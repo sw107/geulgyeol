@@ -344,8 +344,8 @@ pub struct TextBox {
     pub list_attr: u32,
     /// HWPX `textDirection="VERTICALALL"` 구분 보존 (#1379).
     ///
-    /// `list_attr` bit 0~2 는 VERTICAL/VERTICALALL 을 모두 code 1 로 합치므로
-    /// (renderer 세로쓰기 분기 호환), HWPX 라운드트립용 구분은 본 필드로 보존한다.
+    /// 명시적인 HWPX 원값을 보존한다. 기존 in-memory code1+ALL 표현도
+    /// 유효 방향으로 읽되 신규 HWPX 파서는 code2를 사용한다.
     pub vertical_all: bool,
     /// 세로 정렬 (list_attr bit 5~6: 0=top, 1=center, 2=bottom)
     pub vertical_align: crate::model::table::VerticalAlign,
@@ -363,6 +363,14 @@ pub struct TextBox {
     pub raw_list_header_extra: Vec<u8>,
     /// 문단 리스트
     pub paragraphs: Vec<Paragraph>,
+}
+
+impl TextBox {
+    /// Preserve the existing HWPX code1+VERTICALALL representation in memory.
+    pub(crate) fn effective_text_direction(&self) -> u8 {
+        let raw=(self.list_attr & 7) as u8;
+        if raw == 1 && self.vertical_all {2} else {raw}
+    }
 }
 
 /// 그리기 개체 종류
@@ -391,6 +399,30 @@ pub enum ShapeObject {
 }
 
 impl ShapeObject {
+    /// Geometry/content envelope for the finite root textbox vertical UI.
+    pub(crate) fn supports_root_textbox_vertical_geometry(&self) -> bool {
+        let Self::Rectangle(r)=self else {return false;};let Some(tb)=&r.drawing.text_box else {return false;};
+        let c=&r.common;let a=&r.drawing.shape_attr;
+        let plain=match r.drawing.fill.effective_type() {
+            super::style::FillType::None=>true,
+            super::style::FillType::Solid=>r.drawing.fill.solid.is_some_and(|s|s.pattern_type == -1),_=>false,
+        };
+        let para=tb.paragraphs.first();
+        plain && !c.treat_as_char && c.width_criterion==SizeCriterion::Absolute && c.height_criterion==SizeCriterion::Absolute && c.width>0 && c.height>0 && c.width<=i32::MAX as u32 && c.height<=i32::MAX as u32 && r.round_rate==0
+            && matches!(c.text_wrap,TextWrap::InFrontOfText | TextWrap::BehindText)
+            && r.drawing.caption.is_none() && a.rotation_angle==0 && !a.horz_flip && !a.vert_flip
+            && a.render_b.abs()<1e-9 && a.render_c.abs()<1e-9 && (a.render_sx-1.0).abs()<1e-9 && (a.render_sy-1.0).abs()<1e-9
+            && a.render_tx.abs()<1e-9 && a.render_ty.abs()<1e-9 && a.original_width>0 && a.original_height>0
+            && !a.original_width_was_zero && !a.current_width_was_zero
+            && r.x_coords==[0,c.width as i32,c.width as i32,0] && r.y_coords==[0,0,c.height as i32,c.height as i32]
+            && tb.effective_text_direction()<=2 && !((tb.list_attr & 7)==0 && tb.vertical_all)
+            && !((tb.list_attr & 7)==1 && tb.vertical_all)
+            && tb.list_attr & 0x18==0 && tb.paragraphs.len()==1 && tb.raw_list_header_extra.iter().all(|b|*b==0)
+            && [tb.margin_left,tb.margin_top,tb.margin_right,tb.margin_bottom].iter().all(|v|*v>=0)
+            && para.is_some_and(|p|!p.text.is_empty() && p.text.chars().count()<=64 && p.controls.is_empty() && p.line_segs.len()<=1
+                && p.text.chars().all(|ch|ch.is_ascii_alphanumeric() || ch==' ' || ('\u{ac00}'..='\u{d7a3}').contains(&ch)))
+    }
+
     /// Bounded closure editing; existing path composition owns Arc geometry.
     pub(crate) fn supports_arc_outline_type(&self) -> bool {
         let Self::Arc(arc) = self else { return false; };

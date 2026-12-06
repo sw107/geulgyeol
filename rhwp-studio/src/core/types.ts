@@ -198,6 +198,9 @@ export interface NavContextEntry {
 
 /** WASM getCursorRect() 반환 타입 */
 export interface CursorRect {
+  /** Only bounded root vertical textboxes return horizontal-caret metadata. */
+  writingMode?: 'vertical-rl';
+  width?: number;
   pageIndex: number;
   x: number;
   y: number;
@@ -313,6 +316,8 @@ export interface CellBbox {
 
 /** WASM moveVertical() 반환 타입 */
 export interface MoveVerticalResult {
+  writingMode?: 'vertical-rl';
+  width?: number;
   sectionIndex: number;
   paragraphIndex: number;
   charOffset: number;
@@ -619,6 +624,8 @@ export interface ObjectRef {
 
 /** WASM getShapeProperties() 반환 타입 */
 export interface ShapeProperties {
+  tbVerticalWritingSupported?: boolean;
+  tbTextDirection?: number;
   /** Dedicated native capability; absent on old SDKs. */
   arcOutlineTypeSupported?: boolean;
   arcType?: number;

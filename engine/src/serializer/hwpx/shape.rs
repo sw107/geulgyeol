@@ -530,15 +530,9 @@ pub fn write_draw_text<W: Write>(
         &[("lastWidth", &lw), ("name", ""), ("editable", "0")],
     )?;
 
-    // textDirection: list_attr bit 0~2 (1=세로쓰기), vertical_all 로 ALL 구분.
-    let text_direction = if tb.list_attr & 0x07 == 1 {
-        if tb.vertical_all {
-            "VERTICALALL"
-        } else {
-            "VERTICAL"
-        }
-    } else {
-        "HORIZONTAL"
+    // textDirection: 기존 방향0/1/2 및 legacy code1+ALL 표현 보존.
+    let text_direction = match tb.effective_text_direction() {
+        1=>"VERTICAL",2=>"VERTICALALL",_=>"HORIZONTAL",
     };
     let vert_align = match tb.vertical_align {
         crate::model::table::VerticalAlign::Center => "CENTER",

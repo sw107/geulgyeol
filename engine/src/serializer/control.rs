@@ -2144,7 +2144,9 @@ fn serialize_text_box_if_present(drawing: &DrawingObjAttr, level: u16, records: 
         let mut w = ByteWriter::new();
         // para_count: 스펙은 INT16이지만 실제 HWP 파일에서는 UINT32로 저장됨
         w.write_u32(text_box.paragraphs.len() as u32).unwrap();
-        w.write_u32(text_box.list_attr).unwrap();
+        // HWP has an explicit upright code2; preserve existing in-memory HWPX code1+ALL.
+        let attr=if text_box.list_attr & 7 == 1 && text_box.vertical_all {(text_box.list_attr & !7)|2} else {text_box.list_attr};
+        w.write_u32(attr).unwrap();
         // 여백 + 최대 폭 (글상자 고유 데이터)
         w.write_i16(text_box.margin_left).unwrap();
         w.write_i16(text_box.margin_right).unwrap();
