@@ -17,6 +17,7 @@ pub mod hwpctrl_sets;
 pub mod rendering;
 mod page_gradient;
 mod page_border_variant;
+mod page_border_visibility;
 // [#3283] `grep` 이 같은 매칭 규칙(find_matches)을 쓰도록 크레이트 내부 공개.
 /// [프롬프트 주입 방패] 문서 본문을 nonce 격벽으로 감싸 LLM 에 안전하게 넘긴다 — 읽기 전용.
 pub mod armor;

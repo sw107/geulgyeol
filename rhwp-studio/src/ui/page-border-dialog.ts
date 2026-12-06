@@ -46,8 +46,9 @@ export class PageBorderDialog extends ModalDialog {
   private previewSvg!: SVGSVGElement;
   private basisPaper!: HTMLInputElement;
   private spacingInputs!: Record<Side, HTMLInputElement>;
-  private applyAll!: HTMLInputElement;
-  private applyExceptFirst!: HTMLInputElement;
+  private currentApplyPage = 'all';
+  private applyGroups: HTMLInputElement[][] = [];
+  private applyPreserveRows: HTMLElement[] = [];
 
   private bgNoneRadio!: HTMLInputElement;
   private bgColorRadio!: HTMLInputElement;
@@ -126,7 +127,11 @@ export class PageBorderDialog extends ModalDialog {
   protected onConfirm(): boolean {
     if (this.initialForm !== undefined && this.formSnapshot() === this.initialForm) return true;
     const initial = this.initialForm ? JSON.parse(this.initialForm) : null;
-    const applyPage = this.radioValue('page-border-apply', 'all');
+    const applyPage = this.currentApplyPage;
+    if (applyPage === 'firstOnly' && this.settings.supportsFirstPageOnly !== true) {
+      showToast({message: '이 엔진은 첫 쪽만 적용을 지원하지 않습니다.'});
+      return false;
+    }
     let background: Partial<PageBorderFillSettings>;
     try {
       background = buildPageBackgroundPatch(this.initialBackground, this.backgroundForm(), this.settings.supportsLinearGradient === true);
@@ -150,7 +155,7 @@ export class PageBorderDialog extends ModalDialog {
         : (this.radioValue('page-border-fill-area', 'page') as 'page' | 'border'),
       hideBorder: applyPage === 'exceptFirst',
       hideFill: applyPage === 'exceptFirst',
-      applyPage: applyPage === 'exceptFirst' ? 'exceptFirst' : 'all',
+      applyPage: applyPage as PageBorderFillSettings['applyPage'],
     };
     // Retain the referenced source brush on an unchanged background, including
     // imported gradient/image variants outside this dialog's authoring scope.
@@ -172,6 +177,7 @@ export class PageBorderDialog extends ModalDialog {
       next.pageVariant = this.currentVariant;
     } else delete next.pageVariant;
     delete next.supportsPageParity; delete next.variantPresent;
+    delete next.supportsFirstPageOnly; delete next.firstPageBorder; delete next.firstPageFill;
 
     // [쪽 테두리/배경 이관] snapshot 으로 라우팅(#2077 동형). services 미주입 시 직접 적용 fallback.
     const apply = () => this.wasm.setPageBorderFill(this.sectionIdx, next);
@@ -318,7 +324,7 @@ export class PageBorderDialog extends ModalDialog {
     }
     group.append(this.radioRow(both), this.radioRow(odd), this.radioRow(even));
     const help = document.createElement('p');
-    help.textContent = '양쪽 설정을 변경하면 홀수·짝수의 개별 설정도 양쪽 설정으로 바뀝니다.';
+    help.textContent = '양쪽 테두리·배경 모양을 변경하면 홀수·짝수의 개별 모양도 양쪽 모양으로 바뀝니다.';
     group.appendChild(help);
     return group;
   }
@@ -348,11 +354,23 @@ export class PageBorderDialog extends ModalDialog {
 
   private applyGroup(): HTMLElement {
     const group = this.group('적용 쪽');
-    this.applyAll = this.radio('page-border-apply', 'all', '모두');
-    this.applyExceptFirst = this.radio('page-border-apply', 'exceptFirst', '첫 쪽 제외');
-    const firstOnly = this.radio('page-border-apply', 'firstOnly', '첫 쪽만');
-    firstOnly.disabled = true;
-    group.append(this.radioRow(this.applyAll), this.radioRow(this.applyExceptFirst), this.radioRow(firstOnly));
+    const name = `page-border-apply-${this.applyGroups.length}`;
+    const all = this.radio(name, 'all', '모두');
+    const exceptFirst = this.radio(name, 'exceptFirst', '첫 쪽 제외');
+    const firstOnly = this.radio(name, 'firstOnly', '첫 쪽만');
+    const preserve = this.radio(name, 'mixed', '가져온 개별 설정 유지');
+    preserve.disabled = true;
+    const preserveRow = this.radioRow(preserve);
+    preserveRow.style.display = 'none';
+    this.applyGroups.push([all, exceptFirst, firstOnly, preserve]);
+    this.applyPreserveRows.push(preserveRow);
+    for (const control of [all, exceptFirst, firstOnly]) {
+      control.addEventListener('change', () => { if (control.checked) this.syncApplySelectors(control.value); });
+    }
+    firstOnly.disabled = this.settings?.supportsFirstPageOnly !== true;
+    const help = document.createElement('p');
+    help.textContent = '적용 쪽은 구역의 모든 종류에 공통입니다. 첫 쪽은 구역의 실제 첫 쪽입니다.';
+    group.append(this.radioRow(all), this.radioRow(exceptFirst), this.radioRow(firstOnly), preserveRow, help);
     return group;
   }
 
@@ -375,12 +393,10 @@ export class PageBorderDialog extends ModalDialog {
     this.lineWidthSelect.value = String(firstBorder.width || 0);
     this.lineColorInput.value = firstBorder.color || '#000000';
 
-    this.dialog
-      .querySelectorAll<HTMLInputElement>('input[name="page-border-apply"][value="exceptFirst"]')
-      .forEach(input => { input.checked = this.settings.hideBorder || this.settings.hideFill; });
-    this.dialog
-      .querySelectorAll<HTMLInputElement>('input[name="page-border-apply"][value="all"]')
-      .forEach(input => { input.checked = !(this.settings.hideBorder || this.settings.hideFill); });
+    const visibility = this.settings.supportsFirstPageOnly === true
+      ? this.settings.applyPage ?? 'mixed'
+      : (this.settings.hideBorder || this.settings.hideFill ? 'exceptFirst' : 'all');
+    this.syncApplySelectors(visibility);
 
     const background = pageBackgroundForm(this.settings);
     this.bgColorRadio.checked = background.mode === 'solid';
@@ -406,12 +422,21 @@ export class PageBorderDialog extends ModalDialog {
     this.initialForm = this.formSnapshot();
   }
 
+  private syncApplySelectors(value: string): void {
+    this.currentApplyPage = value;
+    for (const group of this.applyGroups) for (const control of group) {
+      control.checked = control.value === value;
+      if (control.value === 'firstOnly') control.disabled = this.settings.supportsFirstPageOnly !== true;
+    }
+    for (const row of this.applyPreserveRows) row.style.display = value === 'mixed' ? '' : 'none';
+  }
+
   private formSnapshot(): string {
     return JSON.stringify({background: this.backgroundForm(), basis: this.basisPaper.checked,
       spacing: Object.fromEntries(ALL_SIDES.map(side => [side, this.spacingInputs[side].value])),
       borders: this.borderEdits, borderNone: this.borderNoneCheck.checked,
       fillArea: this.fillAreaPaper.checked ? 'paper' : this.radioValue('page-border-fill-area', 'page'),
-      applyPage: this.radioValue('page-border-apply', 'all')});
+      applyPage: this.currentApplyPage});
   }
 
   private syncKindSelectors(): void {

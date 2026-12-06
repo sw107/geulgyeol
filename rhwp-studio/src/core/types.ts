@@ -102,6 +102,10 @@ export interface PageBorderFillSettings {
   pageVariant?: PageBorderVariant;
   variantPresent?: boolean;
   supportsPageParity?: boolean;
+  supportsFirstPageOnly?: boolean;
+  /** Read-only visibility metadata; edit the shared selector with applyPage. */
+  firstPageBorder?: boolean;
+  firstPageFill?: boolean;
   attr: number;
   basis: 'paper' | 'page';
   spacingLeft: number;
@@ -125,7 +129,7 @@ export interface PageBorderFillSettings {
   gradient?: PageGradientFill;
   /** Absent in older engines; keep gradient authoring disabled there. */
   supportsLinearGradient?: boolean;
-  applyPage?: 'all' | 'exceptFirst' | 'firstOnly';
+  applyPage?: 'all' | 'exceptFirst' | 'firstOnly' | 'mixed';
 }
 
 export type EndnoteNumberFormat =

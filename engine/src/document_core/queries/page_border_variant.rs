@@ -90,7 +90,7 @@ pub(super) fn for_page(sd: &SectionDef, page_number: u32) -> &PageBorderFill {
 
 /// New variant requests may be complete getter snapshots or small patches.
 /// A target selection alone must not allocate a slot, brush or undo entry.
-pub(super) fn unchanged(request: &serde_json::Value, current: &serde_json::Value) -> bool {
+pub(super) fn style_unchanged(request: &serde_json::Value, current: &serde_json::Value) -> bool {
     // A gradient authoring request still needs its descriptor even when the
     // current brush is a gradient. Let the existing page parser reject it.
     if request.get("fillType").and_then(|v| v.as_str()) == Some("gradient")
@@ -109,8 +109,6 @@ pub(super) fn unchanged(request: &serde_json::Value, current: &serde_json::Value
         "headerInside",
         "footerInside",
         "fillArea",
-        "hideBorder",
-        "hideFill",
         "borderLeft",
         "borderRight",
         "borderTop",
@@ -128,12 +126,18 @@ pub(super) fn unchanged(request: &serde_json::Value, current: &serde_json::Value
             }
         }
     }
-    if let Some(value) = request.get("applyPage") {
-        let hide = value.as_str() == Some("exceptFirst");
-        if current.get("hideBorder").and_then(|v| v.as_bool()) != Some(hide)
-            || current.get("hideFill").and_then(|v| v.as_bool()) != Some(hide)
-        {
-            return false;
+    true
+}
+
+pub(super) fn unchanged(request: &serde_json::Value, current: &serde_json::Value) -> bool {
+    if !style_unchanged(request, current) {
+        return false;
+    }
+    for key in ["hideBorder", "hideFill", "applyPage"] {
+        if let Some(value) = request.get(key) {
+            if current.get(key) != Some(value) {
+                return false;
+            }
         }
     }
     true
