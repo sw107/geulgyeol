@@ -39,7 +39,7 @@ export class PdfPrintDialog extends ModalDialog {
     const summary = document.createElement('p');
     summary.className = 'dialog-pdf-summary';
     summary.textContent =
-      'rhwp는 브라우저의 인쇄 기능을 사용해 검색 가능한 PDF를 만듭니다.';
+      '브라우저의 인쇄 기능으로 PDF를 저장합니다. 저장 후 한글 검색과 복사가 되는지 확인해 주세요.';
 
     const guidance = document.createElement('div');
     guidance.className = 'dialog-pdf-guidance';
