@@ -104,3 +104,26 @@ test('set rejection and incorrect readback roll back real snapshots',candidateOn
   assert.throws(()=>f.dialog.applyPropertyPatch({glow:{color:'#123456',transparency:20,radius:600}}));assert.equal(f.d.renderPageSvg(0),before);assert.equal(f.history.canUndo(),false);
  }finally{f.free();}
 });
+
+test('recognized glow survives root-body rotation and inline changes with real history',candidateOnly,()=>{
+ for(const patch of [{rotationAngle:45},{rotationAngle:90},{treatAsChar:true},{rotationAngle:90,treatAsChar:true}]) {
+  const f=fixture();try {
+   f.dialog.glowNoneCheck.checked=false;f.dialog.glowColorInput.value='#123456';
+   f.dialog.glowTransparencyInput.value='20';f.dialog.glowRadiusInput.value='6';f.dialog.handleOk();
+   const before=f.d.renderPageSvg(0);
+   const operation={operationType:'picture-properties',operation:()=>f.wasm.setPictureProperties(0,f.para,f.ci,patch)};
+   f.ih.executeOperation(operation);
+   const after=f.d.renderPageSvg(0),props=f.wasm.getPictureProperties(0,f.para,f.ci);
+   assert.match(after,/feGaussianBlur/);assert.deepEqual(props.glow,{color:'#123456',transparency:20,radius:600});
+   assert.equal(props.pictureGlowSupported,false);f.controls();assert.equal(f.dialog.glowEditable(),false);
+   f.history.undo(f.wasm);assert.equal(f.d.renderPageSvg(0),before);
+   f.history.redo(f.wasm);assert.equal(f.d.renderPageSvg(0),after);
+   for(const bytes of [f.d.exportHwp(),f.d.exportHwpx()]) {
+    const reopened=new M.HwpDocument(bytes);try {
+     assert.equal(reopened.renderPageSvg(0),after,'imported recognized transformed glow retains exact SVG');
+     assert.equal(JSON.parse(reopened.getPictureProperties(0,f.para,f.ci)).pictureGlowSupported,false);
+    }finally{reopened.free();}
+   }
+  }finally{f.free();}
+ }
+});

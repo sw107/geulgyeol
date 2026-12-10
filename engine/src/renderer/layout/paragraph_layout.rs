@@ -3134,6 +3134,7 @@ impl LayoutEngine {
                             let img_node = make_picture_image_node(
                                 tree,
                                 pic,
+                                self.retained_body_picture_glow(pic, para_index, cell_ctx),
                                 section_index,
                                 para_index,
                                 tac_ci,
@@ -6743,6 +6744,7 @@ impl LayoutEngine {
                                 let img_node = make_picture_image_node(
                                     tree,
                                     pic,
+                                    self.retained_body_picture_glow(pic, para_index, cell_ctx.as_ref()),
                                     section_index,
                                     para_index,
                                     tac_ci,
@@ -8030,6 +8032,7 @@ impl LayoutEngine {
                             let img_node = make_picture_image_node(
                                 tree,
                                 pic,
+                                self.retained_body_picture_glow(pic, vars.para_index, cell_ctx.as_ref()),
                                 vars.section_index,
                                 vars.para_index,
                                 tac_ci,
@@ -8542,6 +8545,7 @@ pub(crate) fn calc_sibling_topandbottom_reserved_hu(
 fn make_picture_image_node(
     tree: &mut PageLayoutContext,
     pic: &crate::model::image::Picture,
+    glow: Option<PictureGlowStyle>,
     section_index: usize,
     para_index: usize,
     ctrl_idx: usize,
@@ -8570,6 +8574,7 @@ fn make_picture_image_node(
             cell_context: cell_ctx.cloned(),
             crop,
             original_size_hu,
+            glow,
             effect: pic.image_attr.effect,
             brightness: pic.image_attr.brightness,
             contrast: pic.image_attr.contrast,

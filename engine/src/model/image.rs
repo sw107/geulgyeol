@@ -59,7 +59,13 @@ pub struct Picture {
 impl Picture {
     pub fn glow_authoring_supported(&self) -> bool {
         !self.common.treat_as_char && self.shape_attr.rotation_angle.rem_euclid(360)==0
-            && self.image_attr.external_path.is_none() && self.image_attr.bin_data_id>0
+            && self.glow_effects_supported()
+    }
+
+    /// Recognized effect data can be retained by existing image transforms.
+    /// Authoring and the renderer's root-body context checks stay separate.
+    pub(crate) fn glow_effects_supported(&self) -> bool {
+        self.image_attr.external_path.is_none() && self.image_attr.bin_data_id>0
             && self.effects.shadow.is_none() && !self.effects.unsupported
             && super::picture_glow::known_hwp_effects(&self.raw_picture_extra)
             && self.effects.glow.as_ref().is_none_or(|g|g.authorable())
